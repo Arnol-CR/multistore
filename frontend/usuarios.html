@@ -190,7 +190,7 @@
         ['Inicio', [['dashboard', 'Inicio']]],
         ['Compras', [['crear-pedidos', 'Nuevo pedido'], ['pedidos', 'Detalle de pedido'], ['trazabilidad', 'Trazabilidad'], ['tracking', 'Envíos y casillero']]],
         ['Ventas', [['cotizaciones', 'Cotizaciones'], ['asignar-precios', 'Precios de venta'], ['clientes', 'Clientes']]],
-        ['Administración', [['catalogo', 'Catálogo de artículos'], ['cuentas', 'Cuentas bancarias'], ['finanzas', 'Finanzas', true], ['usuarios', 'Usuarios y permisos', true]]]
+        ['Administración', [['catalogo', 'Catálogo de artículos'], ['cuentas', 'Cuentas bancarias', 'ver'], ['finanzas', 'Finanzas', true], ['usuarios', 'Usuarios y permisos', true]]]
     ];
     const SOLO_ADMIN = ['Administrar pedidos', 'Cobros a clientes', 'Asignar vendedores'];
     const NIV = { no: 'Sin acceso', ver: 'Solo ver', editar: 'Ver y editar' };
@@ -336,8 +336,8 @@
                 <label class="chk" style="flex-direction:row;align-items:center;text-transform:none;letter-spacing:0;font-size:12.5px"><input type="checkbox" id="fp-adm" ${p.EsAdmin ? 'checked' : ''} onchange="edP.EsAdmin = this.checked; leerMods(); pPerfiles()"> Es administrador (ve y edita todo)</label>
             </div>
             ${p.EsAdmin ? '<div class="vacio">Un administrador tiene acceso completo a todos los módulos.</div>' : `<div class="tabla-wrap"><table class="mods"><thead><tr><th>Módulo</th><th>Acceso</th></tr></thead><tbody>
-            ${MODULOS.map(([g, ms]) => `<tr><td colspan="2" class="meta" style="text-transform:uppercase;letter-spacing:1.5px;font-weight:700;padding-top:14px">${g}</td></tr>` + ms.map(([m, t, conNivel]) => `<tr><td>${t}${conNivel ? '<div class="meta">Solo ver: consulta todo, pero no registra, edita ni elimina</div>' : ''}</td><td>
-                <select class="inp" data-mod="${m}">${(conNivel ? ['no', 'ver', 'editar'] : ['editar', 'no']).map(n => `<option value="${n}"${nivelDe(p.Permisos, m, conNivel) === n ? ' selected' : ''}>${conNivel ? NIV[n] : n === 'no' ? 'Oculto' : 'Visible'}</option>`).join('')}</select></td></tr>`).join('')).join('')}
+            ${MODULOS.map(([g, ms]) => `<tr><td colspan="2" class="meta" style="text-transform:uppercase;letter-spacing:1.5px;font-weight:700;padding-top:14px">${g}</td></tr>` + ms.map(([m, t, conNivel]) => `<tr><td>${t}${conNivel === true ? '<div class="meta">Solo ver: consulta todo, pero no registra, edita ni elimina</div>' : conNivel ? '<div class="meta">Solo consulta saldos y movimientos</div>' : ''}</td><td>
+                <select class="inp" data-mod="${m}">${(conNivel === 'ver' ? ['no', 'ver'] : conNivel ? ['no', 'ver', 'editar'] : ['editar', 'no']).map(n => `<option value="${n}"${nivelDe(p.Permisos, m, conNivel) === n ? ' selected' : ''}>${conNivel ? NIV[n] : n === 'no' ? 'Oculto' : 'Visible'}</option>`).join('')}</select></td></tr>`).join('')).join('')}
             <tr><td colspan="2" class="meta" style="padding-top:14px">Solo para administradores: ${SOLO_ADMIN.join(', ')}.</td></tr>
             </tbody></table></div>`}
             <div class="card-cuerpo" style="display:flex;gap:8px">
