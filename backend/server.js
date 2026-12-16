@@ -61,6 +61,9 @@ app.get('/', (req, res) => {
 });
 
 const PORT = process.env.PORT || 3000;
+// Combustible automático de L 50 a Nestor en órdenes con más de 3 meses sin combustible
+require('./jobs/combustible-nestor').iniciar();
+
 app.listen(PORT, () => {
     console.log('🚀 MultiStore corriendo en http://localhost:' + PORT);
 });
