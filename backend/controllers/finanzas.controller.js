@@ -209,13 +209,24 @@ async function registrarPago(req, res) {
   const tx = new sql.Transaction(pool);
   try {
     const b = req.body || {}, monto = parseFloat(b.monto), idV = parseInt(b.idVendedor), idCxp = parseInt(b.idCxp), cuenta = parseInt(b.idCuenta);
-    const idCli = parseInt(b.idCliente) || null;
-    if (!fecha(b.fecha) || !(monto > 0) || !idV || !idCxp || !cuenta)
+    const idCli = parseInt(b.idCliente) || null, reinvertir = !!b.reinvertir;
+    if (!fecha(b.fecha) || !(monto > 0) || !idV || !idCxp || (!cuenta && !reinvertir))
       return res.status(400).json({ ok: false, error: 'Fecha, persona, concepto, monto y cuenta son obligatorios' });
     await tx.begin();
     const nom = (await new sql.Request(tx).input('V', sql.Int, idV).query(`SELECT LTRIM(RTRIM(CONCAT(Nombres, ' ', Apellidos))) AS N FROM A_Vendedores WHERE IdVendedor = @V`)).recordset[0];
     if (!nom) throw new Error('No encontré a esa persona');
     let obs = txt(b.observaciones) || '';
+    // Reinversión: la ganancia no sale del banco, se convierte en aporte de capital del socio (sin cuenta bancaria)
+    if (reinvertir) {
+      obs = ('Reinversión a capital' + (obs ? ' · ' + obs : '')).substring(0, 500);
+      await new sql.Request(tx).input('Fecha', sql.Date, fecha(b.fechaCapital) || b.fecha).input('Valor', sql.Decimal(18, 2), monto).input('Socio', sql.Int, idV)
+        .input('Ref', sql.NVarChar(50), 'Reinversión de utilidad').query(`
+        IF COLUMNPROPERTY(OBJECT_ID('dbo.A_Capital'), 'IdCapital', 'IsIdentity') = 1
+          INSERT INTO A_Capital (IdCuentaBanco, Valor, IdMetodoPago, IdVendedor, Referencia, Fecha) VALUES (NULL, @Valor, NULL, @Socio, @Ref, @Fecha)
+        ELSE
+          INSERT INTO A_Capital (IdCapital, IdCuentaBanco, Valor, IdMetodoPago, IdVendedor, Referencia, Fecha)
+          SELECT ISNULL(MAX(IdCapital), 0) + 1, NULL, @Valor, NULL, @Socio, @Ref, @Fecha FROM A_Capital WITH (UPDLOCK, HOLDLOCK)`);
+    }
     if (idCli) {
       const cli = (await new sql.Request(tx).input('C', sql.Int, idCli).query(`SELECT LTRIM(RTRIM(CONCAT(Nombre, ' ', Apellido))) AS N FROM C_Clientes WHERE IdCliente = @C`)).recordset[0];
       if (!cli) throw new Error('No encontré al cliente');
@@ -227,7 +238,7 @@ async function registrarPago(req, res) {
                 VALUES (@Fecha, @Cli, 3, @Monto, @Metodo, @Obs, @Ref, @Cuenta)`);
     }
     await new sql.Request(tx).input('Cxp', sql.Int, idCxp).input('Valor', sql.Decimal(18, 2), monto)
-      .input('Obs', sql.VarChar(500), (obs || '').substring(0, 500) || null).input('Cuenta', sql.Int, cuenta)
+      .input('Obs', sql.VarChar(500), (obs || '').substring(0, 500) || null).input('Cuenta', sql.Int, reinvertir ? null : cuenta)
       .input('Fecha', sql.Date, b.fecha).input('V', sql.Int, idV)
       .execute('sp_InsertTransaccion');
     await tx.commit();

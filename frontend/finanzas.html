@@ -145,6 +145,11 @@
         .bal-tit { font-size:10.5px; letter-spacing:.1em; text-transform:uppercase; color:var(--mudo); font-weight:700; margin:6px 0 8px; }
         table.bal { width:100%; } table.bal td { padding:7px 6px; } table.bal tr.sub td { font-size:12px; color:var(--suave); padding-left:14px; }
         @media (max-width:1100px) { .grid3 { grid-template-columns:1fr; } }
+        tr.abre { cursor:pointer; } tr.abre:hover td { background:var(--panel2); }
+        .tg { display:inline-block; width:16px; color:var(--azul, #60a5fa); font-weight:700; }
+        tr.det td { font-size:12px; color:var(--suave); background:#0a0d13; } tr.det td:first-child { padding-left:30px; }
+        .explica { line-height:1.7; padding:4px 0 4px 6px; white-space:normal; }
+        .explica b { color:var(--texto); font-weight:600; }
 </style>
 </head>
 <body>
@@ -341,6 +346,8 @@
                 if (num(pd.QuitoCobro)) r.Venta = 0;
                 if (!r.envioReal) r.envio = 0;   // sin orden pagada no hubo envío
             } else r.reemb = 0;
+            // fecha del reparto: la de la orden de pago (costo completo); lo que no llegó, la fecha en que se dio por perdido
+            r.fechaRep = r.perdido ? r.Fecha : (r.envioReal && r.orden ? r.orden.Fecha : null);
             r.costo = r.CostoCompra + r.envio + r.comb - r.reemb;
             r.util = r.Venta - r.costo;
             if (e) e.lineas.push(r);
@@ -674,7 +681,7 @@
         D.otros.forEach(g => {
             const y = (g.Fecha || '').slice(0, 4), e = nT(g.Empresa), monto = num(g.Monto);
             if (!y || !monto) return;
-            const lins = LIN.filter(l => l.Venta > 0 && (l.Fecha || '').slice(0, 4) === y && (!e || e === 'todos' || nT(l.Tienda) === e));
+            const lins = LIN.filter(l => l.Venta > 0 && (l.fechaRep || '').slice(0, 4) === y && (!e || e === 'todos' || nT(l.Tienda) === e));
             const base = lins.reduce((a, l) => a + l.Venta, 0);
             if (!base) { sinAsignar.push(g); return; }
             lins.forEach(l => mapa.set(l.IdDetallePedido, (mapa.get(l.IdDetallePedido) || 0) + monto * l.Venta / base));
@@ -784,8 +791,9 @@
         const calc = filtro => {
         const P = new Map();
         const per = (k, nombre) => { if (!P.has(k)) P.set(k, { k, nombre, com: 0, div: 0, pts: 0, comb: 0, n: 0 }); return P.get(k); };
-        const per1 = LIN.filter(l => filtro(l.Fecha) && (l.Venta > 0 || l.perdido));
-        const listas = per1.filter(l => l.envioReal || l.perdido), pend = per1.filter(l => !l.envioReal && !l.perdido);
+        // por fecha de la orden de pago: solo entra lo que ya tiene el costo completo
+        const listas = LIN.filter(l => l.fechaRep && filtro(l.fechaRep) && (l.Venta > 0 || l.perdido));
+        const pend = LIN.filter(l => !l.fechaRep && l.Venta > 0 && filtro(l.Fecha));
         let ptsNoRep = 0, divSinSocio = 0;
         const filas = listas.map(l => {
             const pts = ptsL.get(l.IdDetallePedido) || 0, gas = GAS.mapa.get(l.IdDetallePedido) || 0;
@@ -795,7 +803,7 @@
             const com = util * t[2], div = util * t[3];
             const v = l.IdVendedor ? per(kId(l.IdVendedor), nom(l.IdVendedor)) : per('sinv', 'Sin vendedor asignado');
             v.com += com; v.n++;
-            const socios = participacion(l.Fecha);
+            const socios = participacion(l.fechaRep);
             if (div) { if (socios.length) socios.forEach(s => { per(s.id ? kId(s.id) : 'socio-' + s.nombre, s.id ? nom(s.id) : s.nombre).div += div * s.p; }); else divSinSocio += div; }
             if (pts) {
                 if (m > 0) {
@@ -870,13 +878,20 @@
             <label>Persona<select class="inp" id="pg-vend">${opts(D.vendedores, 'IdVendedor', v => v.Nombre, x.id, 'Elegí la persona')}</select></label>
             <label>Concepto<select class="inp" id="pg-cxp">${opts(cxp, 'IdCuentasPorPagar', c => c.NombreCuenta, com && com.IdCuentasPorPagar, 'Elegí el concepto')}</select></label>
             <label>Monto (L)<input class="inp" type="number" min="0" step="0.01" id="pg-monto" value="${x.monto || ''}"></label>
-            <label>Forma<select class="inp" id="pg-forma" onchange="document.getElementById('pg-cli-w').hidden = this.value !== 'abono'"><option value="cuenta">Pago desde cuenta</option><option value="abono">Abono a un cliente</option></select></label>
-            <label>Cuenta<select class="inp" id="pg-cuenta">${opts(D.cuentas, 'IdCuentaBanco', nomCuenta, null, 'Elegí la cuenta')}</select></label>
+            <label>Forma<select class="inp" id="pg-forma" onchange="formaPago(this.value)"><option value="cuenta">Pago desde cuenta</option><option value="capital">Reinvertir a capital</option><option value="abono">Abono a un cliente</option></select></label>
+            <label id="pg-cuenta-w">Cuenta<select class="inp" id="pg-cuenta">${opts(D.cuentas, 'IdCuentaBanco', nomCuenta, null, 'Elegí la cuenta')}</select></label>
+            <label id="pg-cap-w" hidden>Aporte de capital con fecha<input class="inp" type="date" id="pg-fcap" value="${hoy()}"></label>
             <label id="pg-cli-w" hidden>Cliente<input class="inp" id="pg-cli" list="dl-clientes-pago" placeholder="Buscar cliente…"></label>
             <label>Nota<input class="inp" id="pg-obs"></label>
             <div class="acciones"><button class="btn ok" onclick="guardarPago()">Registrar pago</button><button class="btn" onclick="edPago = null; pReparto()">Cancelar</button></div>
             <datalist id="dl-clientes-pago">${(D.clientes || []).map(c => `<option value="${esc(c.Nombre + (c.CodigoCliente ? ' (' + c.CodigoCliente + ')' : ''))}">`).join('')}</datalist>
         </div>`;
+    }
+    function formaPago(f) {
+        document.getElementById('pg-cli-w').hidden = f !== 'abono';
+        document.getElementById('pg-cuenta-w').hidden = f === 'capital';
+        document.getElementById('pg-cap-w').hidden = f !== 'capital';
+        if (f === 'capital') { const d = (D.cxp || []).find(c => /dividend/i.test(c.NombreCuenta)); if (d) document.getElementById('pg-cxp').value = d.IdCuentasPorPagar; }
     }
     async function guardarPago() {
         const v = id => document.getElementById(id).value;
@@ -886,8 +901,9 @@
             if (!c) { aviso('Elegí el cliente de la lista', true); return; }
             idCliente = c.IdCliente;
         }
-        const cuerpo = { fecha: v('pg-fecha'), idVendedor: v('pg-vend'), idCxp: v('pg-cxp'), monto: v('pg-monto'), idCuenta: v('pg-cuenta'), idCliente, observaciones: v('pg-obs') };
-        try { await enviar('/api/finanzas/pago', 'POST', cuerpo); aviso(idCliente ? 'Pago registrado como abono al cliente' : 'Pago registrado'); edPago = null; await recargar(); }
+        const reinvertir = v('pg-forma') === 'capital';
+        const cuerpo = { fecha: v('pg-fecha'), idVendedor: v('pg-vend'), idCxp: v('pg-cxp'), monto: v('pg-monto'), idCuenta: v('pg-cuenta'), idCliente, observaciones: v('pg-obs'), reinvertir, fechaCapital: v('pg-fcap') };
+        try { await enviar('/api/finanzas/pago', 'POST', cuerpo); aviso(reinvertir ? 'Reinvertido: se pagó y quedó como aporte de capital' : idCliente ? 'Pago registrado como abono al cliente' : 'Pago registrado'); edPago = null; await recargar(); }
         catch (e) { aviso('No se pudo registrar: ' + e.message, true); }
     }
     function exportarReparto() {
@@ -1014,11 +1030,13 @@
     document.getElementById('u-buscar').addEventListener('input', pUtilidad);
     window.addEventListener('resize', () => { if (vista === 'resumen') pintar(); });
     // ══════════ ESTADOS FINANCIEROS ══════════
-    // Ventas, costos y utilidad por FECHA DEL PEDIDO (lo que no llegó, por la fecha en que se dio por perdido).
-    // Balance a una fecha de corte: lo que hay (bancos, clientes que deben, mercadería sin vender),
-    // lo que se debe (saldo a favor de clientes, lo que falta pagar a socios y vendedores) y lo de los socios.
-    let estCorte = null, estBancos = {};
-    function finDeAnio(y) { return `${y}-12-31`; }
+    // Todo por FECHA DE LA ORDEN DE PAGO: ahí el costo ya es completo (artículo + envío + combustible).
+    // Lo vendido que todavía no tiene orden queda "en proceso" (no es utilidad aún). Lo que no llegó, por su fecha.
+    let estCorte = null, estBancos = {}, estAnio = null;
+    const finDeAnio = y => `${y}-12-31`;
+    const esReinv = t => /^reinversi/i.test(String(t || ''));
+    function abrirDet(id) { document.querySelectorAll(`[data-det="${id}"]`).forEach(x => x.hidden = !x.hidden); const b = document.getElementById('tg-' + id); if (b) b.textContent = b.textContent === '+' ? '−' : '+'; }
+
     async function pEstados() {
         const v = document.getElementById('v-estados');
         const corte = estCorte || hoy();
@@ -1026,195 +1044,226 @@
         const sumar = (arr, f) => arr.reduce((a, x) => a + f(x), 0);
         const anio = d => String(d || '').slice(0, 4);
         const fPed = l => l.FechaPedidoOrig || l.Fecha;
+        const pts = l => M.ptsL.get(l.IdDetallePedido) || 0;
 
-        // ── Estado de resultados por año ──
-        const anios = [...new Set([...LIN.filter(l => l.Venta > 0 || l.perdido).map(l => anio(l.Fecha)), ...D.otros.map(g => anio(g.Fecha))].filter(y => /^\d{4}$/.test(y)))].sort();
-        const er = anios.map(y => {
+        // ── Por año (fecha de la orden de pago) ──
+        const anios = [...new Set([...LIN.filter(l => l.fechaRep).map(l => anio(l.fechaRep)), ...D.otros.map(g => anio(g.Fecha))].filter(y => /^\d{4}$/.test(y)))].sort();
+        if (!estAnio || !anios.includes(estAnio)) estAnio = anios[anios.length - 1];
+        const porAnio = y => {
             const enY = d => anio(d) === y;
-            const vend = LIN.filter(l => enY(l.Fecha) && l.Venta > 0 && !l.perdido), perd = LIN.filter(l => enY(l.Fecha) && l.perdido);
-            const pts = l => M.ptsL.get(l.IdDetallePedido) || 0;
-            const x = { y, n: vend.length,
-                venta: sumar(vend, l => l.Venta), compra: sumar(vend, l => l.CostoCompra),
-                envReal: sumar(vend, l => l.envioReal ? l.envio : 0), envEst: sumar(vend, l => l.envioReal ? 0 : l.envio),
+            const vend = LIN.filter(l => l.fechaRep && enY(l.fechaRep) && l.Venta > 0 && !l.perdido), perd = LIN.filter(l => l.perdido && enY(l.fechaRep));
+            const c = M.calc(enY), P = [...c.P.values()];
+            const x = { y, n: vend.length, c, P,
+                venta: sumar(vend, l => l.Venta), compra: sumar(vend, l => l.CostoCompra), envio: sumar(vend, l => l.envio),
                 comb: sumar(vend, l => l.comb), pts: sumar(vend, pts),
-                gastos: sumar(D.otros.filter(g => enY(g.Fecha)), g => num(g.Monto)),
-                perdida: sumar(perd, l => l.CostoCompra + l.envio + l.comb + pts(l) - l.reemb - l.Venta), nPerd: perd.length };
-            x.bruta = x.venta - x.compra - x.envReal - x.envEst - x.comb - x.pts;
-            x.neta = x.bruta - x.gastos - x.perdida;
-            const c = M.calc(enY);
-            x.com = 0; x.div = 0; x.personas = c.P;
-            c.P.forEach(p => { x.com += p.com; x.div += p.div; });
-            x.porAsignar = x.neta - x.com - x.div;
+                gastos: sumar(D.otros.filter(g => enY(g.Fecha)), g => num(g.Monto)), gastosLista: D.otros.filter(g => enY(g.Fecha)),
+                perdida: sumar(perd, l => l.CostoCompra + l.envio + l.comb + pts(l) - l.reemb - l.Venta), nPerd: perd.length,
+                com: sumar(P, p => p.com), div: sumar(P, p => p.div) };
+            x.bruta = x.venta - x.compra - x.envio - x.comb - x.pts;
+            x.negocio = x.bruta - x.gastos - x.perdida;
+            x.socios = x.negocio - x.com;
+            x.queda = x.socios - x.div;   // gastos de un año sin ventas de su tienda: quedan en la empresa
             return x;
-        });
-        const tot = er.reduce((t, x) => { ['n', 'venta', 'compra', 'envReal', 'envEst', 'comb', 'pts', 'gastos', 'perdida', 'nPerd', 'bruta', 'neta', 'com', 'div', 'porAsignar'].forEach(k => t[k] = (t[k] || 0) + x[k]); return t; }, { y: 'Total' });
+        };
+        const er = anios.map(porAnio);
+        const sumK = ks => er.reduce((t, x) => { ks.forEach(k => t[k] = (t[k] || 0) + x[k]); return t; }, { y: 'Total' });
+        const tot = sumK(['n', 'venta', 'compra', 'envio', 'comb', 'pts', 'gastos', 'perdida', 'nPerd', 'bruta', 'negocio', 'com', 'socios', 'div', 'queda']);
         const cols = er.length > 1 ? [...er, tot] : er;
+        // vendido sin orden de pago (en proceso)
+        const proc = LIN.filter(l => !l.fechaRep && l.Venta > 0 && !l.perdido);
 
         // ── Balance al corte ──
         const hasta = d => !!d && d <= corte;
         if (!estBancos[corte]) {
             v.innerHTML = '<div class="cargando">Calculando los estados financieros…</div>';
-            try { estBancos[corte] = await fetch(`/api/finanzas/bancos?desde=2000-01-01&hasta=${corte}`).then(x => x.json()); } catch (e) { estBancos[corte] = { ok: false, error: e.message }; }
+            try { estBancos[corte] = await fetch(`/api/finanzas/bancos?desde=2000-01-01&hasta=${corte}`).then(x => x.json()); } catch (e) { estBancos[corte] = { ok: false }; }
             if (vista !== 'estados') return;
         }
         const bancos = (estBancos[corte].ok ? estBancos[corte].data : []).map(b => ({ nombre: [b.NombreCuenta, b.Banco].filter(Boolean).join(' · '), saldo: num(b.Saldo) })).filter(b => Math.abs(b.saldo) > 0.004);
         const totBancos = sumar(bancos, b => b.saldo);
-        const ordenOk = l => l.envioReal && l.orden && hasta(l.orden.Fecha);
-        const envAt = l => ordenOk(l) ? l.envio : 0, combAt = l => ordenOk(l) ? l.comb : 0;
+        const listaAl = l => l.fechaRep && hasta(l.fechaRep);
+        const envAt = l => (l.envioReal && l.orden && hasta(l.orden.Fecha)) ? l.envio : 0;
         const linC = LIN.filter(l => hasta(fPed(l)));
-        const perdidoAl = l => l.perdido && hasta(l.Fecha);
-        const vendidas = linC.filter(l => (l.Venta > 0 && !l.perdido) || perdidoAl(l));
-        const sinVender = linC.filter(l => !(l.Venta > 0) && !perdidoAl(l));
-        // clientes: ventas − cobros, por cliente
+        const vendidas = linC.filter(l => listaAl(l) && (l.Venta > 0 || l.perdido));
+        const enCamino = linC.filter(l => l.Venta > 0 && !l.perdido && !listaAl(l));
+        const sinVender = linC.filter(l => !(l.Venta > 0) && !(l.perdido && hasta(l.Fecha)));
         const cli = new Map();
-        linC.forEach(l => { if (l.Venta > 0 && l.IdCliente && !(l.perdido && !hasta(l.Fecha) && false)) { const c = cli.get(l.IdCliente) || { nombre: l.Cliente, venta: 0, cobro: 0 }; c.venta += l.Venta; cli.set(l.IdCliente, c); } });
-        (D.cobros || []).forEach(c => { if (!hasta(c.Fecha) || !c.IdCliente) return; const x = cli.get(c.IdCliente) || { nombre: (D.clientes.find(k => k.IdCliente === c.IdCliente) || {}).Nombre || 'Cliente', venta: 0, cobro: 0 }; x.cobro += num(c.Monto); cli.set(c.IdCliente, x); });
-        const saldosCli = [...cli.values()].map(c => ({ ...c, saldo: c.venta - c.cobro }));
-        const cxc = sumar(saldosCli.filter(c => c.saldo > 0.5), c => c.saldo), favor = -sumar(saldosCli.filter(c => c.saldo < -0.5), c => c.saldo);
-        const nDeben = saldosCli.filter(c => c.saldo > 0.5).length, nFavor = saldosCli.filter(c => c.saldo < -0.5).length;
+        linC.forEach(l => { if (l.Venta > 0 && l.IdCliente) { const c = cli.get(l.IdCliente) || { venta: 0, cobro: 0 }; c.venta += l.Venta; cli.set(l.IdCliente, c); } });
+        (D.cobros || []).forEach(c => { if (!hasta(c.Fecha) || !c.IdCliente) return; const x = cli.get(c.IdCliente) || { venta: 0, cobro: 0 }; x.cobro += num(c.Monto); cli.set(c.IdCliente, x); });
+        const sal = [...cli.values()].map(c => c.venta - c.cobro);
+        const cxc = sumar(sal.filter(x => x > 0.5), x => x), favor = -sumar(sal.filter(x => x < -0.5), x => x);
+        const nDeben = sal.filter(x => x > 0.5).length, nFavor = sal.filter(x => x < -0.5).length;
         const ventaSinCli = sumar(linC.filter(l => l.Venta > 0 && !l.IdCliente), l => l.Venta);
         const cobrosSinCli = sumar((D.cobros || []).filter(c => hasta(c.Fecha) && !c.IdCliente), c => num(c.Monto));
         const inventario = sumar(sinVender, l => l.CostoCompra + envAt(l));
-        // lo que se le debe a cada persona
+        const costoCamino = sumar(enCamino, l => l.CostoCompra + envAt(l)), ventaCamino = sumar(enCamino, l => l.Venta);
         const H = M.calc(d => d <= corte);
-        const pagos = new Map(); let pagosSinPersona = 0;
-        D.transacciones.forEach(t => { if (!hasta(t.Fecha)) return; if (t.IdVendedor) pagos.set(M.kId(t.IdVendedor), (pagos.get(M.kId(t.IdVendedor)) || 0) + num(t.Valor)); else pagosSinPersona += num(t.Valor); });
-        const personas = [...new Set([...H.P.keys(), ...pagos.keys()])].map(k => { const x = H.P.get(k) || { k, nombre: M.nom(+k.slice(1)), com: 0, div: 0, pts: 0, comb: 0, n: 0 };
-            const gan = x.com + x.div + x.pts + x.comb, pag = pagos.get(k) || 0; return { ...x, gan, pag, pen: gan - pag }; }).sort((a, b) => b.pen - a.pen);
-        const porPagar = sumar(personas, x => x.pen);
+        const pagos = new Map(), reinv = new Map(); let pagosSinPersona = 0;
+        D.transacciones.forEach(t => { if (!hasta(t.Fecha)) return; if (!t.IdVendedor) { pagosSinPersona += num(t.Valor); return; }
+            const k = M.kId(t.IdVendedor); pagos.set(k, (pagos.get(k) || 0) + num(t.Valor)); if (esReinv(t.Observaciones)) reinv.set(k, (reinv.get(k) || 0) + num(t.Valor)); });
+        const deuda = new Map([...new Set([...H.P.keys(), ...pagos.keys()])].map(k => { const x = H.P.get(k); const g = x ? x.com + x.div + x.pts + x.comb : 0; return [k, g - (pagos.get(k) || 0)]; }));
+        const porPagar = sumar([...deuda.values()], x => x);
         const capital = sumar(D.capital.filter(c => hasta(c.Fecha)), c => num(c.Valor));
         const ajustes = sumar(D.movimientos.filter(m => hasta(m.Fecha)), m => num(m.Valor));
-        // resultado acumulado al corte (con envío real pagado, sin estimados) y lo ya asignado como comisión y dividendo
         const reemb = sumar(vendidas.filter(l => l.perdido), l => l.reemb);
         const gastosAl = sumar(D.otros.filter(g => hasta(g.Fecha)), g => num(g.Monto));
-        const ptsDist = sumar([...H.P.values()], p => p.pts), comDiv = sumar([...H.P.values()], p => p.com + p.div);
-        const utilAcum = sumar(vendidas, l => l.Venta - l.CostoCompra - envAt(l) - combAt(l)) + reemb - gastosAl - ptsDist;
+        const Hp = [...H.P.values()], ptsDist = sumar(Hp, p => p.pts), comDiv = sumar(Hp, p => p.com + p.div);
+        const utilAcum = sumar(vendidas, l => l.Venta - l.CostoCompra - envAt(l) - l.comb) + reemb - gastosAl - ptsDist;
         const retenida = utilAcum - comDiv;
-        const activos = totBancos + cxc + ventaSinCli + inventario;
-        const pasivos = favor + porPagar;
+        const activos = totBancos + cxc + ventaSinCli + inventario + costoCamino;
+        const pasivos = favor + porPagar + ventaCamino;
         const patrimonio = capital + ajustes + retenida;
-        const dif = activos - pasivos - patrimonio + cobrosSinCli;   // cobros sin cliente bajan el banco pero no a un cliente
-
-        // ── Por qué puede no cuadrar (cada uno con su efecto) ──
+        const dif = activos - pasivos - patrimonio + cobrosSinCli;
         const conCuenta = l => num(l.TasaCambio) > 0 && l.CuentaPedido;
         const causas = [
-            ['Compras de pedidos que no se descontaron de ningún banco (pedido sin tasa de cambio o sin cuenta)', sumar(linC.filter(l => !conCuenta(l)), l => l.CostoCompra), 'Poné la tasa y la cuenta en Nuevo pedido → Poner tasa.'],
-            ['Diferencia entre el costo guardado y el descontado del banco (tasa o redondeo)', sumar(linC.filter(conCuenta), l => l.CostoCompra - num(l.CostoUSD) * num(l.TasaCambio)), ''],
-            ['Envío pagado en órdenes que no quedó repartido entre artículos', -(sumar(ORD.filter(o => hasta(o.Fecha)), o => o.Pagado) - sumar(linC, envAt)), 'Trackings de la orden sin artículos o con peso en cero.'],
+            ['Compras de pedidos que no se descontaron de ningún banco', sumar(linC.filter(l => !conCuenta(l)), l => l.CostoCompra), 'El pedido no tiene tasa de cambio o cuenta. Arreglalo en Nuevo pedido → Poner tasa.'],
+            ['Diferencia entre el costo guardado y el que se descontó del banco', sumar(linC.filter(conCuenta), l => l.CostoCompra - num(l.CostoUSD) * num(l.TasaCambio)), 'Tasa o redondeo.'],
+            ['Envío pagado en órdenes que no se repartió entre artículos', -(sumar(ORD.filter(o => hasta(o.Fecha)), o => o.Pagado) - sumar(linC, envAt)), 'Trackings de la orden sin artículos o con peso en cero.'],
             ['Órdenes de pago sin cuenta bancaria', sumar(ORD.filter(o => hasta(o.Fecha) && !o.IdCuenta), o => o.Pagado), 'Editá la orden y elegí la cuenta.'],
-            ['Pagos a personas sin cuenta bancaria', sumar(D.transacciones.filter(t => hasta(t.Fecha) && t.IdVendedor && !t.IdCuentaBancaria), t => num(t.Valor)), ''],
-            ['Pagos registrados sin persona (salieron del banco pero no rebajan a nadie)', -sumar(D.transacciones.filter(t => hasta(t.Fecha) && !t.IdVendedor && t.IdCuentaBancaria), t => num(t.Valor)), ''],
+            ['Pagos a personas sin cuenta bancaria', sumar(D.transacciones.filter(t => hasta(t.Fecha) && t.IdVendedor && !t.IdCuentaBancaria && !esReinv(t.Observaciones)), t => num(t.Valor)), ''],
+            ['Pagos sin persona (salieron del banco pero no rebajan a nadie)', -sumar(D.transacciones.filter(t => hasta(t.Fecha) && !t.IdVendedor && t.IdCuentaBancaria), t => num(t.Valor)), ''],
             ['Gastos sin cuenta bancaria', sumar(D.otros.filter(g => hasta(g.Fecha) && !g.IdCuentaBancaria), g => num(g.Monto)), ''],
             ['Cobros a clientes sin cuenta bancaria', -sumar((D.cobros || []).filter(c => hasta(c.Fecha) && !c.IdCuentaBanco), c => num(c.Monto)), ''],
-            ['Aportes de capital sin cuenta bancaria', -sumar(D.capital.filter(c => hasta(c.Fecha) && !c.IdCuentaBanco), c => num(c.Valor)), ''],
-            ['Reembolsos de tiendas (artículos que no llegaron) que no entraron a un banco', -reemb, 'Si el reembolso entró a una cuenta, registralo como ajuste en esa cuenta.']
+            ['Aportes de capital sin cuenta bancaria', -sumar(D.capital.filter(c => hasta(c.Fecha) && !c.IdCuentaBanco && !esReinv(c.Referencia)), c => num(c.Valor)), 'Si fue utilidad reinvertida, registrala desde Reparto → Pagar → Reinvertir a capital.'],
+            ['Reembolsos de tiendas que no entraron a un banco', -reemb, 'Si entró a una cuenta, registralo como ajuste en esa cuenta.']
         ].filter(c => Math.abs(c[1]) >= 0.5);
         const explicada = sumar(causas, c => c[1]), sinExplicar = dif - explicada;
 
+        // ── Detalle por persona del año elegido ──
+        const X = er.find(x => x.y === estAnio) || er[er.length - 1] || { P: [], c: { filas: [] } };
+        const tramoTxt = t => t[0] <= -100 ? 'pérdida' : pc(t[2]);
+        const det = new Map();   // por vendedor: cuántos artículos en cada % de comisión
+        X.c.filas.forEach(f => { if (!f.l.IdVendedor) return; const k = M.kId(f.l.IdVendedor); const m = det.get(k) || new Map(); const t = f.l.perdido && f.util < 0 ? 'no llegó' : tramoTxt(f.t); const z = m.get(t) || { n: 0, util: 0, com: 0 }; z.n++; z.util += f.util; z.com += f.com; m.set(t, z); det.set(k, m); });
+        const finY = X.y === 'Total' ? corte : finDeAnio(X.y);
+        const socios = participacion(finY);
+        const pagY = new Map(), reinvY = new Map();
+        D.transacciones.forEach(t => { if (!t.IdVendedor || anio(t.Fecha) !== X.y) return; const k = M.kId(t.IdVendedor); (esReinv(t.Observaciones) ? reinvY : pagY).set(k, ((esReinv(t.Observaciones) ? reinvY : pagY).get(k) || 0) + num(t.Valor)); });
+        const gente = [...new Set([...X.P.map(p => p.k), ...pagY.keys(), ...reinvY.keys()])].map(k => {
+            const p = X.P.find(z => z.k === k) || { k, nombre: M.nom(+k.slice(1)), com: 0, div: 0, pts: 0, comb: 0, n: 0 };
+            return { ...p, gan: p.com + p.div + p.pts + p.comb, pag: pagY.get(k) || 0, rei: reinvY.get(k) || 0, debe: deuda.get(k) || 0 };
+        }).sort((a, b) => b.gan - a.gan);
+        const socioDe = k => socios.find(s => s.id && M.kId(s.id) === k);
+
         // ── Pintar ──
-        const td = (x, cls) => `<td class="num ${cls || ''}">${Math.abs(x) < 0.005 ? '<span style="color:var(--mudo)">—</span>' : L(x)}</td>`;
-        const fila = (t, k, signo, cls, extra) => `<tr class="${cls || ''}"><td>${t}</td>${cols.map(x => td(signo * x[k], cls === 'tot' ? clsU(signo * x[k]) : '')).join('')}</tr>`;
-        const fechasCorte = [...new Set([...anios.filter(y => y < hoy().slice(0, 4)).map(finDeAnio)])];
+        const td = (x, extra) => `<td class="num ${extra || ''}">${Math.abs(x) < 0.005 ? '<span style="color:var(--mudo)">—</span>' : L(x)}</td>`;
+        const fila = (t, k, signo, cls) => `<tr class="${cls || ''}"><td>${t}</td>${cols.map(x => td(signo * x[k])).join('')}</tr>`;
+        let nDet = 0;
+        // fila que se abre con el detalle (personas o conceptos) por año
+        const filaDet = (t, k, signo, partes) => {
+            const id = 'd' + (++nDet), nombres = [...new Set(cols.flatMap(x => partes(x).map(p => p[0])))];
+            return `<tr class="abre" onclick="abrirDet('${id}')"><td><span class="tg" id="tg-${id}">+</span>${t}</td>${cols.map(x => td(signo * x[k])).join('')}</tr>` +
+                nombres.map(n => `<tr class="det" data-det="${id}" hidden><td>${esc(n)}</td>${cols.map(x => { const p = partes(x).find(z => z[0] === n); return td(p ? signo * p[1] : 0); }).join('')}</tr>`).join('');
+        };
+        const porPersona = campo => x => (x.y === 'Total' ? [...new Map(er.flatMap(e => e.P).map(p => [p.k, p])).keys()].map(k => [ (er.flatMap(e => e.P).find(p => p.k === k) || {}).nombre, sumar(er.flatMap(e => e.P).filter(p => p.k === k), p => p[campo]) ]) : x.P.map(p => [p.nombre, p[campo]])).filter(p => Math.abs(p[1]) > 0.004);
+        const porGasto = x => { const m = new Map(); (x.y === 'Total' ? D.otros.filter(g => anios.includes(anio(g.Fecha))) : x.gastosLista).forEach(g => m.set(g.NombreGasto || 'Gasto', (m.get(g.NombreGasto || 'Gasto') || 0) + num(g.Monto))); return [...m.entries()]; };
         const ln = (t, val, sub, cls) => `<tr class="${cls || ''}"><td>${t}${sub ? `<div class="meta">${sub}</div>` : ''}</td><td class="num">${L(val)}</td></tr>`;
+        const fechasCorte = anios.filter(y => y < hoy().slice(0, 4)).map(finDeAnio);
+
         v.innerHTML = `
         <div class="card" style="padding:14px 16px">
             <div class="barra-ctl" style="justify-content:flex-start;align-items:center">
                 <b style="color:#fff;font-size:13px">Balance al</b>
-                <input class="inp" type="date" id="est-corte" value="${corte}" onchange="estCorte = this.value || null; pEstados()">
+                <input class="inp" type="date" value="${corte}" onchange="estCorte = this.value || null; pEstados()">
                 ${fechasCorte.map(f => `<button class="chip${f === corte ? ' on' : ''}" onclick="estCorte='${f}'; pEstados()">Cierre ${f.slice(0, 4)}</button>`).join('')}
                 <button class="chip${corte === hoy() ? ' on' : ''}" onclick="estCorte=null; pEstados()">Hoy</button>
-                <span style="margin-left:auto;font-size:11.5px;color:var(--tenue)">Ventas y costos por fecha del pedido · todo en lempiras</span>
+                <span style="margin-left:auto;font-size:11.5px;color:var(--tenue)">Todo por fecha de la orden de pago · en lempiras</span>
             </div>
         </div>
 
-        <div class="kpis">
-            <div class="kpi"><div class="kpi-tit">Lo que tenemos</div><div class="kpi-val">${L0(activos)}</div><div class="kpi-pie">Bancos, clientes y mercadería</div></div>
-            <div class="kpi"><div class="kpi-tit">Lo que debemos</div><div class="kpi-val">${L0(pasivos)}</div><div class="kpi-pie">A clientes y a personas</div></div>
-            <div class="kpi"><div class="kpi-tit">De los socios</div><div class="kpi-val">${L0(patrimonio)}</div><div class="kpi-pie">Capital, ajustes y utilidad sin repartir</div></div>
-            <div class="kpi ${Math.abs(dif) < 1 ? 'destacado' : ''}"><div class="kpi-tit">Cuadre</div><div class="kpi-val ${Math.abs(dif) < 1 ? 'pos' : 'amb'}">${Math.abs(dif) < 1 ? 'Cuadra' : L0(dif)}</div><div class="kpi-pie">${Math.abs(dif) < 1 ? 'Sin diferencias' : Math.abs(sinExplicar) < 1 ? 'Diferencia explicada abajo: hay registros por corregir' : `${L0(sinExplicar)} sin explicar · ver abajo`}</div></div>
-        </div>
-
         <div class="card">
-            <div class="card-cab"><div><div class="card-tit">Estado de resultados</div><div class="card-sub">Cuánto ganó el negocio cada año. El envío estimado es de artículos que todavía no tienen orden de pago.</div></div><button class="btn" onclick="exportarEstados()">Exportar a Excel</button></div>
+            <div class="card-cab"><div><div class="card-tit">1. Estado de resultados</div><div class="card-sub">Cuánto ganó el negocio cada año. Tocá una fila con <b>+</b> para ver a quién le toca o en qué se gastó.</div></div><button class="btn" onclick="exportarEstados()">Exportar a Excel</button></div>
             <div class="tabla-wrap"><table class="est"><thead><tr><th></th>${cols.map(x => `<th class="num">${x.y}</th>`).join('')}</tr></thead><tbody>
                 ${fila('Ventas', 'venta', 1, 'tot')}
+                <tr><td class="meta" style="padding-top:0">Artículos</td>${cols.map(x => `<td class="num meta" style="padding-top:0">${x.n.toLocaleString('es-HN')}</td>`).join('')}</tr>
                 ${fila('(−) Costo de los artículos', 'compra', -1)}
-                ${fila('(−) Envío pagado', 'envReal', -1)}
-                ${fila('(−) Envío estimado (sin orden de pago)', 'envEst', -1)}
-                ${fila('(−) Combustible', 'comb', -1)}
-                ${fila('(−) Puntos', 'pts', -1)}
+                ${fila('(−) Envío de casillero', 'envio', -1)}
+                ${filaDet('(−) Combustible', 'comb', -1, porPersona('comb'))}
+                ${filaDet('(−) Puntos', 'pts', -1, porPersona('pts'))}
                 ${fila('Utilidad bruta', 'bruta', 1, 'tot')}
-                ${fila('(−) Gastos generales', 'gastos', -1)}
+                ${filaDet('(−) Gastos generales', 'gastos', -1, porGasto)}
                 ${fila('(−) Artículos que no llegaron', 'perdida', -1)}
-                ${fila('Utilidad neta', 'neta', 1, 'tot grande')}
-                <tr><td>Margen neto</td>${cols.map(x => `<td class="num">${x.venta ? pc(x.neta / x.venta) : '—'}</td>`).join('')}</tr>
-                <tr class="sep"><td colspan="${cols.length + 1}">Cómo se reparte la utilidad</td></tr>
-                ${fila('Comisiones a vendedores', 'com', 1)}
-                ${fila('Dividendos a socios', 'div', 1)}
-                ${fila('Pendiente de repartir', 'porAsignar', 1)}
+                ${fila('Utilidad del negocio', 'negocio', 1, 'tot grande')}
+                <tr><td>Margen</td>${cols.map(x => `<td class="num">${x.venta ? pc(x.negocio / x.venta) : '—'}</td>`).join('')}</tr>
+                ${filaDet('(−) Comisiones a vendedores', 'com', -1, porPersona('com'))}
+                ${fila('Utilidad de los socios', 'socios', 1, 'tot grande')}
+                ${filaDet('Dividendos a socios', 'div', 1, porPersona('div'))}
+                ${cols.some(x => Math.abs(x.queda) >= 0.5) ? fila('Queda en la empresa', 'queda', 1) : ''}
             </tbody></table></div>
-            <div class="nota" style="margin:12px 16px 14px">"Pendiente de repartir" son artículos vendidos que todavía no tienen orden de pago (su envío es estimado) y gastos de un año sin ventas de su tienda. Cuando se pague la orden, pasan a comisión y dividendo.</div>
+            ${cols.some(x => Math.abs(x.queda) >= 0.5) ? '<div class="nota" style="margin:12px 16px 0">"Queda en la empresa": gastos de un año en que su tienda no tuvo ventas, por eso no se descontaron a nadie.</div>' : ''}
+            ${proc.length ? `<div class="nota" style="margin:12px 16px 14px"><b>En proceso:</b> ${pl(proc.length, 'artículo vendido todavía no tiene', 'artículos vendidos todavía no tienen')} orden de pago (venta ${L(sumar(proc, l => l.Venta))}). Entran a la utilidad cuando se pague su orden.</div>` : '<div style="height:14px"></div>'}
         </div>
 
         <div class="card">
-            <div class="card-cab"><div><div class="card-tit">Cuánto le toca a cada persona</div><div class="card-sub">Ganado por año (comisión + dividendo + puntos + combustible) y lo que se le debe al ${fFecha(corte)}</div></div></div>
-            <div class="tabla-wrap"><table><thead><tr><th>Persona</th>${er.map(x => `<th class="num">Ganado ${x.y}</th>`).join('')}<th class="num">Ganado al corte</th><th class="num">Pagado al corte</th><th class="num">Se le debe</th></tr></thead><tbody>
-            ${personas.map(p => `<tr><td><b style="color:#fff">${esc(p.nombre)}</b><div class="meta">Comisión ${L0(p.com)} · dividendo ${L0(p.div)} · puntos ${L0(p.pts)} · combustible ${L0(p.comb)}</div></td>${er.map(x => { const q = x.personas.get(p.k); return td(q ? q.com + q.div + q.pts + q.comb : 0); }).join('')}${td(p.gan)}${td(p.pag)}<td class="num ${p.pen > 0.5 ? 'amb' : p.pen < -0.5 ? 'neg' : ''}" style="font-weight:800">${Math.abs(p.pen) < 0.005 ? '—' : L(p.pen)}</td></tr>`).join('')}
-            </tbody><tfoot><tr><td>Total</td>${er.map(x => td(sumar([...x.personas.values()], q => q.com + q.div + q.pts + q.comb))).join('')}${td(sumar(personas, p => p.gan))}${td(sumar(personas, p => p.pag))}${td(porPagar)}</tr></tfoot></table></div>
-            ${personas.some(p => p.pen < -0.5) ? '<div class="nota" style="margin:12px 16px 14px">En rojo: a esa persona se le ha pagado más de lo ganado hasta la fecha (anticipo).</div>' : ''}
+            <div class="card-cab"><div><div class="card-tit">2. Cuánto le toca a cada persona</div><div class="card-sub">Tocá a una persona para ver de dónde sale cada lempira</div></div>
+                <div class="barra-ctl">${er.map(x => `<button class="chip${x.y === X.y ? ' on' : ''}" onclick="estAnio='${x.y}'; pEstados()">${x.y}</button>`).join('')}</div></div>
+            <div class="tabla-wrap"><table><thead><tr><th>Persona</th><th class="num">Comisión</th><th class="num">Dividendo</th><th class="num">Puntos</th><th class="num">Combustible</th><th class="num">Ganado ${X.y}</th><th class="num">Pagado ${X.y}</th><th class="num">Reinvertido ${X.y}</th><th class="num" title="Todo lo ganado menos todo lo pagado, hasta la fecha del balance">Se le debe al ${fFecha(corte)}</th></tr></thead><tbody>
+            ${gente.map((p, i) => {
+                const d = det.get(p.k), s = socioDe(p.k), id = 'p' + i;
+                const lineas = [];
+                if (d) lineas.push(`<b>Comisión como vendedor:</b> ${[...d.entries()].map(([t, z]) => `${pl(z.n, 'artículo', 'artículos')} al ${t} de su utilidad (${L(z.util)}) = ${L(z.com)}`).join(' · ')}`);
+                if (p.div) lineas.push(`<b>Dividendo como socio:</b> ${s ? `tiene ${pc(s.p)} del capital (aportó ${L(s.v)} de ${L(sumar(socios, z => z.v))})` : 'según su aporte en cada fecha'}. Se le da ese % de la parte de dividendo de cada artículo = ${L(p.div)}`);
+                if (p.pts) lineas.push(`<b>Puntos:</b> ${L(p.pts)} por puntos usados en pedidos`);
+                if (p.comb) lineas.push(`<b>Combustible:</b> ${L(p.comb)} por viajes a recoger órdenes`);
+                if (p.rei) lineas.push(`<b>Reinvertido:</b> ${L(p.rei)} pasó a capital (no salió del banco)`);
+                return `<tr class="abre" onclick="abrirDet('${id}')"><td><span class="tg" id="tg-${id}">+</span><b style="color:#fff">${esc(p.nombre)}</b>${p.n ? `<div class="meta">${pl(p.n, 'artículo vendido', 'artículos vendidos')}</div>` : ''}</td>${td(p.com)}${td(p.div)}${td(p.pts)}${td(p.comb)}<td class="num" style="font-weight:800">${L(p.gan)}</td>${td(p.pag)}${td(p.rei)}<td class="num ${p.debe > 0.5 ? 'amb' : p.debe < -0.5 ? 'neg' : ''}" style="font-weight:800">${Math.abs(p.debe) < 0.5 ? '—' : L(p.debe)}</td></tr>
+                    <tr class="det" data-det="${id}" hidden><td colspan="9"><div class="explica">${lineas.join('<br>') || 'Sin movimientos este año'}</div></td></tr>`;
+            }).join('')}
+            </tbody><tfoot><tr><td>Total</td>${td(sumar(gente, p => p.com))}${td(sumar(gente, p => p.div))}${td(sumar(gente, p => p.pts))}${td(sumar(gente, p => p.comb))}${td(sumar(gente, p => p.gan))}${td(sumar(gente, p => p.pag))}${td(sumar(gente, p => p.rei))}${td(sumar(gente, p => p.debe))}</tr></tfoot></table></div>
+            <div class="nota" style="margin:12px 16px 14px">Comisión: cada artículo da un % de su utilidad al vendedor según su rentabilidad (tabla en Reparto); el resto es dividendo y se reparte entre los socios según cuánto ha aportado cada uno a la fecha de la orden. "Se le debe" es todo lo ganado menos todo lo pagado o reinvertido hasta la fecha del balance.${gente.some(p => p.debe < -0.5) ? ' En rojo: se le pagó más de lo ganado (anticipo).' : ''}</div>
         </div>
 
         <div class="card">
-            <div class="card-cab"><div><div class="card-tit">Balance al ${fFecha(corte)}</div><div class="card-sub">Lo que tenemos = lo que debemos + lo de los socios</div></div></div>
+            <div class="card-cab"><div><div class="card-tit">3. Balance al ${fFecha(corte)}</div><div class="card-sub">Lo que tenemos = lo que debemos + lo de los socios</div></div></div>
             <div class="grid3">
                 <div><div class="bal-tit">Lo que tenemos</div><table class="bal"><tbody>
                     ${bancos.map(b => ln(esc(b.nombre), b.saldo, '', 'sub')).join('')}
                     ${ln('Bancos', totBancos, '', 'tot')}
                     ${ln('Clientes que deben', cxc, pl(nDeben, 'cliente', 'clientes'))}
                     ${ventaSinCli > 0.5 ? ln('Ventas sin cliente asignado', ventaSinCli, 'Artículos con precio sin cliente') : ''}
-                    ${ln('Mercadería sin vender', inventario, pl(sinVender.length, 'artículo sin precio', 'artículos sin precio') + ': costo + envío pagado')}
+                    ${ln('Mercadería vendida en camino', costoCamino, pl(enCamino.length, 'artículo', 'artículos') + ' con precio sin orden de pago: lo que costaron')}
+                    ${ln('Mercadería sin vender', inventario, pl(sinVender.length, 'artículo sin precio', 'artículos sin precio'))}
                     ${ln('Total', activos, '', 'tot grande')}
                 </tbody></table></div>
                 <div><div class="bal-tit">Lo que debemos</div><table class="bal"><tbody>
                     ${ln('Saldo a favor de clientes', favor, pl(nFavor, 'cliente', 'clientes'))}
-                    ${ln('Por pagar a socios y vendedores', porPagar, 'Comisiones, dividendos, puntos y combustible')}
+                    ${ln('Por pagar a socios y vendedores', porPagar, 'Lo que "se le debe" a cada uno, arriba')}
+                    ${ln('Ventas por entregar', ventaCamino, 'Ya tienen precio, pero aún no son utilidad (sin orden de pago)')}
                     ${ln('Total', pasivos, '', 'tot grande')}
                 </tbody></table></div>
                 <div><div class="bal-tit">De los socios</div><table class="bal"><tbody>
-                    ${ln('Capital aportado', capital)}
-                    ${ln('Ajustes y saldos iniciales de cuentas', ajustes, 'Movimientos de cuenta (las transferencias se anulan)')}
-                    ${ln('Utilidad sin repartir', retenida, 'Utilidad acumulada que aún no es comisión ni dividendo')}
+                    ${ln('Capital aportado', capital, 'Incluye la utilidad reinvertida')}
+                    ${ln('Ajustes y saldos iniciales de cuentas', ajustes, 'Las transferencias entre cuentas se anulan')}
+                    ${ln('Utilidad sin repartir', retenida, 'Lo que aún no es comisión ni dividendo')}
                     ${ln('Total', patrimonio, '', 'tot grande')}
                 </tbody></table></div>
             </div>
-            ${cobrosSinCli > 0.5 ? `<div class="nota" style="margin:0 16px 12px">Hay cobros por ${L(cobrosSinCli)} sin cliente asignado; ya se tomaron en cuenta en el cuadre.</div>` : ''}
         </div>
 
         <div class="card">
-            <div class="card-cab"><div><div class="card-tit">${Math.abs(dif) < 1 ? 'El balance cuadra' : 'Por qué no cuadra'}</div><div class="card-sub">Diferencia = lo que tenemos − (lo que debemos + lo de los socios) = <b>${L(dif)}</b></div></div></div>
+            <div class="card-cab"><div><div class="card-tit">4. ${Math.abs(dif) < 1 ? 'El balance cuadra' : 'Por qué no cuadra'}</div><div class="card-sub">Diferencia = lo que tenemos − (lo que debemos + lo de los socios) = <b>${L(dif)}</b></div></div></div>
             ${Math.abs(dif) < 1 && !causas.length ? '<div class="vacio">Todo registrado: bancos, clientes, mercadería, pagos y capital cuadran.</div>' : `<div class="tabla-wrap"><table><thead><tr><th>Causa encontrada</th><th class="num">Efecto</th></tr></thead><tbody>
             ${causas.map(c => `<tr><td>${c[0]}${c[2] ? `<div class="meta">${c[2]}</div>` : ''}</td><td class="num">${L(c[1])}</td></tr>`).join('')}
-            <tr class="tot"><td>Diferencia explicada</td><td class="num">${L(explicada)}</td></tr>
-            <tr class="tot"><td>Sin explicar${Math.abs(sinExplicar) >= 1 ? '<div class="meta">Revisá movimientos registrados en otra fecha, pagos duplicados o gastos que no se registraron.</div>' : ''}</td><td class="num ${Math.abs(sinExplicar) >= 1 ? 'amb' : ''}">${Math.abs(sinExplicar) < 1 ? 'L 0.00' : L(sinExplicar)}</td></tr>
+            <tr><td><b>Diferencia explicada</b></td><td class="num"><b>${L(explicada)}</b></td></tr>
+            <tr><td><b>Sin explicar</b>${Math.abs(sinExplicar) >= 1 ? '<div class="meta">Revisá movimientos con otra fecha, pagos duplicados o gastos no registrados.</div>' : ''}</td><td class="num ${Math.abs(sinExplicar) >= 1 ? 'amb' : ''}"><b>${Math.abs(sinExplicar) < 1 ? 'L 0.00' : L(sinExplicar)}</b></td></tr>
             </tbody></table></div>`}
             <div class="nota" style="margin:12px 16px 14px">Efecto positivo: hace que lo que tenemos se vea más alto de lo que debería (por ejemplo, una compra que no se descontó del banco). Negativo: lo contrario.</div>
         </div>`;
-        window._estados = { corte, cols, er, personas, bancos, totBancos, cxc, ventaSinCli, inventario, favor, porPagar, capital, ajustes, retenida, activos, pasivos, patrimonio, causas, dif, sinExplicar };
+        window._estados = { corte, cols, X, gente, bancos, totBancos, cxc, ventaSinCli, inventario, costoCamino, favor, porPagar, ventaCamino, capital, ajustes, retenida, activos, pasivos, patrimonio, causas, dif, sinExplicar };
     }
     async function exportarEstados() {
         try { await cargarXLSX(); } catch (e) { aviso(e.message, true); return; }
         const E = window._estados; if (!E) return;
-        const k = [['Ventas', 'venta', 1], ['Costo de los artículos', 'compra', -1], ['Envío pagado', 'envReal', -1], ['Envío estimado', 'envEst', -1], ['Combustible', 'comb', -1], ['Puntos', 'pts', -1], ['Utilidad bruta', 'bruta', 1], ['Gastos generales', 'gastos', -1], ['Artículos que no llegaron', 'perdida', -1], ['Utilidad neta', 'neta', 1], ['Comisiones a vendedores', 'com', 1], ['Dividendos a socios', 'div', 1], ['Pendiente de repartir', 'porAsignar', 1]];
+        const k = [['Ventas', 'venta', 1], ['Costo de los artículos', 'compra', -1], ['Envío de casillero', 'envio', -1], ['Combustible', 'comb', -1], ['Puntos', 'pts', -1], ['Utilidad bruta', 'bruta', 1], ['Gastos generales', 'gastos', -1], ['Artículos que no llegaron', 'perdida', -1], ['Utilidad del negocio', 'negocio', 1], ['Comisiones a vendedores', 'com', -1], ['Utilidad de los socios', 'socios', 1], ['Dividendos a socios', 'div', 1], ['Queda en la empresa', 'queda', 1]];
         const r2 = x => Math.round(x * 100) / 100;
-        const ws1 = XLSX.utils.aoa_to_sheet([['Estado de resultados (por fecha del pedido)'], [], ['Concepto', ...E.cols.map(c => c.y)], ...k.map(([t, kk, s]) => [t, ...E.cols.map(c => r2(s * c[kk]))])]);
-        const ws2 = XLSX.utils.aoa_to_sheet([['Persona', ...E.er.map(x => 'Ganado ' + x.y), 'Comisión', 'Dividendo', 'Puntos', 'Combustible', 'Ganado al corte', 'Pagado al corte', 'Se le debe'],
-            ...E.personas.map(p => [p.nombre, ...E.er.map(x => { const q = x.personas.get(p.k); return r2(q ? q.com + q.div + q.pts + q.comb : 0); }), r2(p.com), r2(p.div), r2(p.pts), r2(p.comb), r2(p.gan), r2(p.pag), r2(p.pen)])]);
-        const ws3 = XLSX.utils.aoa_to_sheet([['Balance al ' + fFecha(E.corte)], [], ['LO QUE TENEMOS'], ...E.bancos.map(b => ['  ' + b.nombre, r2(b.saldo)]), ['Bancos', r2(E.totBancos)], ['Clientes que deben', r2(E.cxc)], ['Ventas sin cliente asignado', r2(E.ventaSinCli)], ['Mercadería sin vender', r2(E.inventario)], ['Total', r2(E.activos)], [],
-            ['LO QUE DEBEMOS'], ['Saldo a favor de clientes', r2(E.favor)], ['Por pagar a socios y vendedores', r2(E.porPagar)], ['Total', r2(E.pasivos)], [],
+        const ws1 = XLSX.utils.aoa_to_sheet([['Estado de resultados (por fecha de la orden de pago)'], [], ['Concepto', ...E.cols.map(c => c.y)], ...k.map(([t, kk, s]) => [t, ...E.cols.map(c => r2(s * c[kk]))])]);
+        const ws2 = XLSX.utils.aoa_to_sheet([[`Por persona · ${E.X.y}`], [], ['Persona', 'Comisión', 'Dividendo', 'Puntos', 'Combustible', 'Ganado', 'Pagado', 'Reinvertido', 'Se le debe al ' + fFecha(E.corte)],
+            ...E.gente.map(p => [p.nombre, r2(p.com), r2(p.div), r2(p.pts), r2(p.comb), r2(p.gan), r2(p.pag), r2(p.rei), r2(p.debe)])]);
+        const ws3 = XLSX.utils.aoa_to_sheet([['Balance al ' + fFecha(E.corte)], [], ['LO QUE TENEMOS'], ...E.bancos.map(b => ['  ' + b.nombre, r2(b.saldo)]), ['Bancos', r2(E.totBancos)], ['Clientes que deben', r2(E.cxc)], ['Ventas sin cliente asignado', r2(E.ventaSinCli)], ['Mercadería vendida en camino', r2(E.costoCamino)], ['Mercadería sin vender', r2(E.inventario)], ['Total', r2(E.activos)], [],
+            ['LO QUE DEBEMOS'], ['Saldo a favor de clientes', r2(E.favor)], ['Por pagar a socios y vendedores', r2(E.porPagar)], ['Ventas por entregar', r2(E.ventaCamino)], ['Total', r2(E.pasivos)], [],
             ['DE LOS SOCIOS'], ['Capital aportado', r2(E.capital)], ['Ajustes y saldos iniciales', r2(E.ajustes)], ['Utilidad sin repartir', r2(E.retenida)], ['Total', r2(E.patrimonio)], [],
             ['DIFERENCIA', r2(E.dif)], ...E.causas.map(c => ['  ' + c[0], r2(c[1])]), ['Sin explicar', r2(E.sinExplicar)]]);
-        [ws1, ws2, ws3].forEach(ws => { Object.keys(ws).forEach(a => { if (a[0] !== '!' && typeof ws[a].v === 'number') ws[a].z = '#,##0.00'; }); });
-        ws1['!cols'] = [{ wch: 34 }, ...E.cols.map(() => ({ wch: 14 }))]; ws2['!cols'] = [{ wch: 32 }, ...Array(12).fill({ wch: 14 })]; ws3['!cols'] = [{ wch: 70 }, { wch: 16 }];
+        [ws1, ws2, ws3].forEach(ws => Object.keys(ws).forEach(a => { if (a[0] !== '!' && typeof ws[a].v === 'number') ws[a].z = '#,##0.00'; }));
+        ws1['!cols'] = [{ wch: 30 }, ...E.cols.map(() => ({ wch: 14 }))]; ws2['!cols'] = [{ wch: 32 }, ...Array(8).fill({ wch: 15 })]; ws3['!cols'] = [{ wch: 62 }, { wch: 16 }];
         const wb = XLSX.utils.book_new();
         XLSX.utils.book_append_sheet(wb, ws1, 'Estado de resultados'); XLSX.utils.book_append_sheet(wb, ws2, 'Por persona'); XLSX.utils.book_append_sheet(wb, ws3, 'Balance');
         const nom = `MultiStore_estados_${E.corte}.xlsx`; XLSX.writeFile(wb, nom); aviso('Excel descargado: ' + nom);
