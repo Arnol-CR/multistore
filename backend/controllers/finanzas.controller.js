@@ -249,6 +249,69 @@ async function registrarPago(req, res) {
   }
 }
 
+// Lee un pago y lo que tiene enlazado: el aporte de capital (reinversión) o el abono al cliente
+async function pagoConEnlaces(tx, id) {
+  const t = (await new sql.Request(tx).input('Id', sql.Int, id).query(`
+    SELECT T.IdTransaccion, ${F('T.Fecha')} AS Fecha, T.Valor, T.Observaciones, T.IdVendedor, T.IdCuentaBancaria,
+           LTRIM(RTRIM(CONCAT(V.Nombres, ' ', V.Apellidos))) AS Persona
+    FROM A_Transacciones T LEFT JOIN A_Vendedores V ON V.IdVendedor = T.IdVendedor WHERE T.IdTransaccion = @Id`)).recordset[0];
+  if (!t) throw new Error('No encontré ese pago');
+  const obs = String(t.Observaciones || '');
+  t.reinv = /^Reinversión a capital/i.test(obs);
+  t.abono = /^Abono a cliente /i.test(obs);
+  if (t.reinv) t.idCapital = ((await new sql.Request(tx).input('V', sql.Int, t.IdVendedor).input('Val', sql.Decimal(18, 2), t.Valor).query(`
+    SELECT TOP 1 IdCapital FROM A_Capital WHERE IdVendedor = @V AND Valor = @Val AND IdCuentaBanco IS NULL AND Referencia = 'Reinversión de utilidad' ORDER BY IdCapital DESC`)).recordset[0] || {}).IdCapital || null;
+  if (t.abono) t.idMov = ((await new sql.Request(tx).input('F', sql.Date, t.Fecha).input('Val', sql.Decimal(18, 2), t.Valor).input('C', sql.Int, t.IdCuentaBancaria)
+    .input('O', sql.NVarChar(400), 'Abono descontado a ' + (t.Persona || '') + '%').query(`
+    SELECT TOP 1 IdMovimientoCliente FROM C_MovimientoClientes WHERE IdMovimiento = 3 AND FechaMovimiento = @F AND Monto = @Val
+      AND ISNULL(IdCuentaBanco, 0) = ISNULL(@C, 0) AND Observaciones LIKE @O ORDER BY IdMovimientoCliente DESC`)).recordset[0] || {}).IdMovimientoCliente || null;
+  return t;
+}
+
+// Editar un pago a socio o vendedor. Si es reinversión o abono a cliente, su registro enlazado se ajusta igual.
+async function editarPago(req, res) {
+  const pool = await poolPromise;
+  const tx = new sql.Transaction(pool);
+  try {
+    const id = parseInt(req.params.id), b = req.body || {}, monto = parseFloat(b.monto), idV = parseInt(b.idVendedor), idCxp = parseInt(b.idCxp), cuenta = parseInt(b.idCuenta) || null;
+    if (!id || !fecha(b.fecha) || !(monto > 0) || !idV || !idCxp) return res.status(400).json({ ok: false, error: 'Fecha, persona, concepto y monto son obligatorios' });
+    await tx.begin();
+    const t = await pagoConEnlaces(tx, id);
+    if (!t.reinv && !cuenta) throw new Error('Elegí la cuenta de donde salió el pago');
+    if ((t.reinv || t.abono) && idV !== t.IdVendedor) throw new Error('Este pago tiene un registro enlazado (' + (t.reinv ? 'aporte de capital' : 'abono a cliente') + '): para cambiar la persona, eliminalo y registralo de nuevo');
+    // conserva la marca del inicio (Reinversión… / Abono a cliente …) para no perder el enlace
+    const viejo = String(t.Observaciones || ''), marca = t.reinv ? 'Reinversión a capital' : t.abono ? viejo.split(' · ')[0] : '';
+    const nota = txt(b.observaciones) || '';
+    const obs = (marca ? marca + (nota && nota !== marca ? ' · ' + nota.replace(marca + ' · ', '') : '') : nota).substring(0, 500) || null;
+    await new sql.Request(tx).input('Id', sql.Int, id).input('F', sql.Date, b.fecha).input('Val', sql.Decimal(18, 2), monto).input('V', sql.Int, idV)
+      .input('Cxp', sql.Int, idCxp).input('C', sql.Int, t.reinv ? null : cuenta).input('O', sql.VarChar(500), obs).query(`
+      UPDATE A_Transacciones SET Fecha = @F, Valor = @Val, IdVendedor = @V, IdCuentaPorPagar = @Cxp, IdCuentaBancaria = @C, Observaciones = @O WHERE IdTransaccion = @Id`);
+    if (t.idCapital) await new sql.Request(tx).input('Id', sql.Int, t.idCapital).input('Val', sql.Decimal(18, 2), monto).query(`UPDATE A_Capital SET Valor = @Val WHERE IdCapital = @Id`);
+    if (t.idMov) await new sql.Request(tx).input('Id', sql.Int, t.idMov).input('Val', sql.Decimal(18, 2), monto).input('F', sql.Date, b.fecha).input('C', sql.Int, cuenta)
+      .query(`UPDATE C_MovimientoClientes SET Monto = @Val, FechaMovimiento = @F, IdCuentaBanco = @C WHERE IdMovimientoCliente = @Id`);
+    await tx.commit();
+    if (t.idMov) { try { await pool.request().execute('RecalcularSaldoClientes'); } catch (e) {} }
+    res.json({ ok: true });
+  } catch (e) { try { await tx.rollback(); } catch (_) {} res.status(500).json({ ok: false, error: e.message }); }
+}
+
+// Eliminar un pago (y su aporte de capital o abono al cliente enlazado)
+async function eliminarPago(req, res) {
+  const pool = await poolPromise;
+  const tx = new sql.Transaction(pool);
+  try {
+    const id = parseInt(req.params.id); if (!id) return res.status(400).json({ ok: false, error: 'Pago no válido' });
+    await tx.begin();
+    const t = await pagoConEnlaces(tx, id);
+    if (t.idCapital) await new sql.Request(tx).input('Id', sql.Int, t.idCapital).query(`DELETE FROM A_Capital WHERE IdCapital = @Id`);
+    if (t.idMov) await new sql.Request(tx).input('Id', sql.Int, t.idMov).query(`DELETE FROM C_MovimientoClientes WHERE IdMovimientoCliente = @Id`);
+    await new sql.Request(tx).input('Id', sql.Int, id).query(`DELETE FROM A_Transacciones WHERE IdTransaccion = @Id`);
+    await tx.commit();
+    if (t.idMov) { try { await pool.request().execute('RecalcularSaldoClientes'); } catch (e) {} }
+    res.json({ ok: true, capital: !!t.idCapital, abono: !!t.idMov });
+  } catch (e) { try { await tx.rollback(); } catch (_) {} res.status(500).json({ ok: false, error: e.message }); }
+}
+
 // Transferencia entre cuentas: dos movimientos con la misma referencia TRF-…
 // (sale de la cuenta origen y entra en la destino), así el saldo total no cambia.
 async function crearTransferencia(req, res) {
@@ -291,4 +354,4 @@ async function anularTransferencia(req, res) {
   } catch (e) { res.status(500).json({ ok: false, error: e.message }); }
 }
 
-module.exports = { crearTransferencia, anularTransferencia, registrarPago, getDatos, getBancos, crearGasto, editarGasto, editarCombustible, editarPuntos, guardarCapital };
+module.exports = { editarPago, eliminarPago, crearTransferencia, anularTransferencia, registrarPago, getDatos, getBancos, crearGasto, editarGasto, editarCombustible, editarPuntos, guardarCapital };

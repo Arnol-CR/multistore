@@ -871,7 +871,7 @@
         pintarDetalle();
     }
     // ── Historial de pagos a socios y vendedores (del período) ──
-    let pagPersona = '';
+    let pagPersona = '', edPagoH = null;
     function pintarPagos() {
         const el = document.getElementById('rep-pagos'); if (!el) return;
         const vNom = id => { const x = (D.vendedores || []).find(z => z.IdVendedor === id); return x ? (x.Nombre || [x.Nombres, x.Apellidos].filter(Boolean).join(' ')) : ''; };
@@ -885,11 +885,41 @@
             <div class="card-cab"><div><div class="card-tit">Historial de pagos a socios y vendedores</div><div class="card-sub">Cada pago registrado en el período, del más reciente al más viejo</div></div>
                 <div class="barra-ctl"><select class="inp" onchange="pagPersona = this.value; pintarPagos()"><option value="">Todas las personas</option>${personas.map(n => `<option${n === pagPersona ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select>
                 <button class="btn" onclick="exportarPagos()">Exportar a Excel</button></div></div>
+            ${edPagoH ? formEditPago() : ''}
             ${lst.length ? `<div class="nota" style="margin:0 16px 10px">${pl(lst.length, 'pago', 'pagos')} por <b>${L(tot)}</b> · ${[...porTipo.entries()].map(([k, v]) => `${esc(k)} ${L(v)}`).join(' · ')}</div>
-            <div class="tabla-wrap"><table><thead><tr><th>Fecha</th><th>Persona</th><th>Concepto</th><th>Cuenta</th><th>Observaciones</th><th class="num">Monto</th></tr></thead><tbody>
-            ${lst.map(t => `<tr><td>${fFecha(t.Fecha)}</td><td><b style="color:#fff">${esc(t.Vendedor || 'Sin persona')}</b></td><td>${esc(t.CuentaPorPagar || '—')}</td><td>${t.Cuenta ? esc(t.Cuenta) : esReinvP(t) ? '<span class="meta">Reinvertido a capital</span>' : '<span class="meta">Sin cuenta</span>'}</td><td class="meta">${esc(t.Observaciones || '')}</td><td class="num">${L(num(t.Valor))}</td></tr>`).join('')}
-            </tbody><tfoot><tr><td colspan="5">Total</td><td class="num">${L(tot)}</td></tr></tfoot></table></div>` : '<div class="vacio">Sin pagos en el período</div>'}`;
+            <div class="tabla-wrap"><table><thead><tr><th>Fecha</th><th>Persona</th><th>Concepto</th><th>Cuenta</th><th>Observaciones</th><th class="num">Monto</th><th></th></tr></thead><tbody>
+            ${lst.map(t => `<tr><td>${fFecha(t.Fecha)}</td><td><b style="color:#fff">${esc(t.Vendedor || 'Sin persona')}</b></td><td>${esc(t.CuentaPorPagar || '—')}</td><td>${t.Cuenta ? esc(t.Cuenta) : esReinvP(t) ? '<span class="meta">Reinvertido a capital</span>' : '<span class="meta">Sin cuenta</span>'}</td><td class="meta">${esc(t.Observaciones || '')}</td><td class="num">${L(num(t.Valor))}</td><td style="white-space:nowrap"><button class="btn mini" onclick="editarPagoH(${t.IdTransaccion})">Editar</button> <button class="btn mini" onclick="eliminarPagoH(${t.IdTransaccion})">Eliminar</button></td></tr>`).join('')}
+            </tbody><tfoot><tr><td colspan="5">Total</td><td class="num">${L(tot)}</td><td></td></tr></tfoot></table></div>` : '<div class="vacio">Sin pagos en el período</div>'}`;
         window._pagos = lst;
+    }
+    function editarPagoH(id) { edPagoH = { ...D.transacciones.find(t => t.IdTransaccion === id) }; pintarPagos(); const el = document.getElementById('ep-monto'); if (el) { el.focus(); el.scrollIntoView({ block: 'center' }); } }
+    function formEditPago() {
+        const t = edPagoH, reinv = esReinvP(t), abono = /^Abono a cliente /i.test(t.Observaciones || '');
+        const marca = reinv ? 'Reinversión a capital' : abono ? String(t.Observaciones).split(' · ')[0] : '';
+        const nota = marca ? String(t.Observaciones || '').slice(marca.length).replace(/^ · /, '') : (t.Observaciones || '');
+        return `<div class="form" style="margin:0 16px 12px">
+            <label>Fecha<input class="inp" type="date" id="ep-fecha" value="${esc(t.Fecha)}"></label>
+            <label>Persona<select class="inp" id="ep-vend" ${reinv || abono ? 'disabled title="Tiene un registro enlazado: para cambiar la persona, eliminalo y registralo de nuevo"' : ''}>${opts(D.vendedores, 'IdVendedor', v => v.Nombre, t.IdVendedor, 'Elegí la persona')}</select></label>
+            <label>Concepto<select class="inp" id="ep-cxp">${opts(D.cxp, 'IdCuentasPorPagar', c => c.NombreCuenta, t.IdCuentaPorPagar, 'Elegí el concepto')}</select></label>
+            <label>Monto<input class="inp" type="number" min="0" step="0.01" id="ep-monto" value="${num(t.Valor)}"></label>
+            ${reinv ? '<label>Cuenta<input class="inp" value="Reinvertido a capital (no sale del banco)" disabled></label>' : `<label>Cuenta<select class="inp" id="ep-cuenta">${opts(D.cuentas, 'IdCuentaBanco', nomCuenta, t.IdCuentaBancaria, 'Elegí la cuenta')}</select></label>`}
+            <label style="grid-column:1/-1">Observaciones${marca ? ` <span class="meta">(se mantiene "${esc(marca)}")</span>` : ''}<input class="inp" id="ep-obs" value="${esc(nota)}"></label>
+            ${reinv || abono ? `<div class="meta" style="grid-column:1/-1">Al cambiar el monto también se ajusta ${reinv ? 'el aporte de capital del socio' : 'el abono en la cuenta del cliente'}.</div>` : ''}
+            <div style="grid-column:1/-1;display:flex;gap:8px"><button class="btn ok" onclick="guardarPagoH()">Guardar cambios</button><button class="btn" onclick="edPagoH = null; pintarPagos()">Cancelar</button></div>
+        </div>`;
+    }
+    async function guardarPagoH() {
+        const v = id => { const e = document.getElementById(id); return e ? e.value : ''; };
+        const cuerpo = { fecha: v('ep-fecha'), idVendedor: v('ep-vend'), idCxp: v('ep-cxp'), monto: v('ep-monto'), idCuenta: v('ep-cuenta'), observaciones: v('ep-obs') };
+        try { await enviar('/api/finanzas/pago/' + edPagoH.IdTransaccion, 'PUT', cuerpo); aviso('Pago actualizado'); edPagoH = null; await recargar(); }
+        catch (e) { aviso('No se pudo guardar: ' + e.message, true); }
+    }
+    async function eliminarPagoH(id) {
+        const t = D.transacciones.find(x => x.IdTransaccion === id); if (!t) return;
+        const extra = esReinvP(t) ? ' También se borra el aporte de capital de la reinversión.' : /^Abono a cliente /i.test(t.Observaciones || '') ? ' También se borra el abono en la cuenta del cliente.' : '';
+        if (!confirm(`¿Eliminar el pago de ${L(num(t.Valor))} a ${t.Vendedor || 'esta persona'} del ${fFecha(t.Fecha)}?${extra} No se puede deshacer.`)) return;
+        try { await enviar('/api/finanzas/pago/' + id, 'DELETE'); aviso('Pago eliminado'); if (edPagoH && edPagoH.IdTransaccion === id) edPagoH = null; await recargar(); }
+        catch (e) { aviso('No se pudo eliminar: ' + e.message, true); }
     }
     const esReinvP = t => /^reinversi/i.test(String(t.Observaciones || ''));
     async function exportarPagos() {
