@@ -150,6 +150,7 @@
         tr.det td { font-size:12px; color:var(--suave); background:#0a0d13; } tr.det td:first-child { padding-left:30px; }
         .explica { line-height:1.7; padding:4px 0 4px 6px; white-space:normal; }
         .explica b { color:var(--texto); font-weight:600; }
+        .form [hidden] { display:none !important; }
 </style>
 </head>
 <body>
@@ -360,7 +361,7 @@
     function pintar() {
         if (!D) return;
         const a = document.getElementById('desde').value, b = document.getElementById('hasta').value;
-        document.getElementById('info-periodo').textContent = a === '2000-01-01' ? 'Todo el historial' : `Del ${fFecha(a)} al ${fFecha(b)} · ventas por fecha del pedido`;
+        document.getElementById('info-periodo').textContent = a === '2000-01-01' ? 'Todo el historial' : `Del ${fFecha(a)} al ${fFecha(b)} · reparto por fecha de la orden de pago`;
         ({ resumen: pResumen, utilidad: pUtilidad, envios: pEnvios, gastos: pGastos, capital: pCapital, reparto: pReparto, estados: pEstados })[vista]();
         if (vista === 'resumen' || vista === 'gastos') pintarPerdidas();
     }
@@ -820,18 +821,25 @@
     }
     function pReparto() {
         const { GAS, kId, nom, calc } = motorReparto();
-        const { P, filas, pend, ptsNoRep, divSinSocio } = calc(enPeriodo), H = calc(() => true).P;
+        const corte = document.getElementById('hasta').value || hoy();
+        // pendiente al final del período (lo ganado hasta esa fecha − lo pagado hasta esa fecha) y pendiente a hoy
+        const inicio = document.getElementById('desde').value || '2000-01-01';
+        // saldo que venía de antes + ganado en el período − pagado en el período = pendiente al cierre (pasa al siguiente período)
+        const { P, filas, pend, ptsNoRep, divSinSocio } = calc(enPeriodo), Hant = calc(d => d < inicio).P, Hhoy = calc(() => true).P;
         repFilas = filas;
         // Pagos (cuentas por pagar) por persona: en el período y en todo el historial
-        const pagPer = new Map(), pagHist = new Map();
-        D.transacciones.forEach(t => { if (!t.IdVendedor) return; const k = kId(t.IdVendedor); pagHist.set(k, (pagHist.get(k) || 0) + num(t.Valor)); if (enPeriodo(t.Fecha)) pagPer.set(k, (pagPer.get(k) || 0) + num(t.Valor)); });
+        const pagPer = new Map(), pagAnt = new Map(), pagHoy = new Map();
+        D.transacciones.forEach(t => { if (!t.IdVendedor) return; const k = kId(t.IdVendedor), v = num(t.Valor);
+            pagHoy.set(k, (pagHoy.get(k) || 0) + v); if (t.Fecha < inicio) pagAnt.set(k, (pagAnt.get(k) || 0) + v); if (enPeriodo(t.Fecha)) pagPer.set(k, (pagPer.get(k) || 0) + v); });
         const totDe = x => x ? x.com + x.div + x.pts + x.comb : 0;
-        const claves = new Set([...P.keys(), ...pagPer.keys()]);
+        const claves = new Set([...P.keys(), ...pagPer.keys(), ...Hant.keys(), ...pagAnt.keys()]);
         repPersonas = [...claves].map(k => { const x = P.get(k) || { k, nombre: nom(+k.slice(1)), com: 0, div: 0, pts: 0, comb: 0, n: 0 };
-            return { ...x, id: /^v\d+$/.test(k) ? +k.slice(1) : null, tot: totDe(x), pagado: pagPer.get(k) || 0, pendiente: totDe(H.get(k)) - (pagHist.get(k) || 0) }; })
+            return { ...x, id: /^v\d+$/.test(k) ? +k.slice(1) : null, tot: totDe(x), pagado: pagPer.get(k) || 0, pendHoy: totDe(Hhoy.get(k)) - (pagHoy.get(k) || 0), ant: totDe(Hant.get(k)) - (pagAnt.get(k) || 0) }; })
+            .map(x => ({ ...x, pendiente: x.ant + x.tot - x.pagado })).filter(x => x.n || Math.abs(x.tot) >= 0.005 || Math.abs(x.pagado) >= 0.005 || Math.abs(x.ant) >= 0.5)
             .sort((a, b) => b.tot - a.tot);
         const T = repPersonas.reduce((a, x) => { a.com += x.com; a.div += x.div; a.pts += x.pts; a.comb += x.comb; a.tot += x.tot; a.pag += x.pagado; a.pen += x.pendiente; return a; }, { com: 0, div: 0, pts: 0, comb: 0, tot: 0, pag: 0, pen: 0 });
         const utilTot = filas.reduce((a, f) => a + f.util, 0);
+        const verAnt = repPersonas.some(x => Math.abs(x.ant) >= 0.5);
         const hasta = document.getElementById('hasta').value || hoy();
         const socios = participacion(hasta);
         const td = v => `<td class="num ${v < -0.004 ? 'neg' : ''}">${Math.abs(v) < 0.005 ? '<span style="color:var(--mudo)">—</span>' : L(v)}</td>`;
@@ -846,11 +854,11 @@
         ${(() => { const a = document.getElementById('desde').value.slice(0, 4), b = (document.getElementById('hasta').value || hoy()).slice(0, 4); const sa = GAS.sinAsignar.filter(g => g.Fecha.slice(0, 4) >= a && g.Fecha.slice(0, 4) <= b); return `<div class="nota">Los otros gastos se reparten entre las ventas de su mismo año y de su tienda (TODOS = todas). Del año en curso cambian a medida que se vende más.${sa.length ? ` <b>${pl(sa.length, 'gasto no tiene', 'gastos no tienen')} ventas de su tienda en ese año</b> (${L(sa.reduce((x, g) => x + num(g.Monto), 0))}) y no se restaron.` : ''}</div>`; })()}
         ${ptsNoRep > 0.004 || divSinSocio ? `<div class="nota">${ptsNoRep > 0.004 ? `Puntos sin repartir por falta de rentabilidad: <b>${L(ptsNoRep)}</b>. ` : ''}${divSinSocio ? `Dividendo sin socios registrados a esa fecha: <b>${L(divSinSocio)}</b>.` : ''}</div>` : ''}
         <div class="card">
-            <div class="card-cab"><div><div class="card-tit">Cuánto gana cada persona</div><div class="card-sub">Ganado en el período, lo pagado en el período y lo pendiente de todo el historial</div></div><button class="btn" onclick="exportarReparto()">Exportar CSV</button></div>
+            <div class="card-cab"><div><div class="card-tit">Cuánto gana cada persona</div><div class="card-sub">Lo que venía de antes + lo ganado en el período − lo pagado en el período = pendiente al ${fFecha(corte)}, que pasa al período siguiente</div></div><button class="btn" onclick="exportarReparto()">Exportar CSV</button></div>
             ${edPago ? formPago() : ''}
-            <div class="tabla-wrap">${repPersonas.length ? `<table><thead><tr><th>Persona</th><th class="num">Comisión vendedor</th><th class="num">Dividendo socio</th><th class="num">Puntos</th><th class="num">Combustible</th><th class="num">Total ganado</th><th class="num">Pagado</th><th class="num">Pendiente</th><th></th></tr></thead><tbody>
-            ${repPersonas.map(x => `<tr><td><b style="color:#fff">${esc(x.nombre)}</b>${x.n ? `<div class="meta">${pl(x.n, 'artículo vendido', 'artículos vendidos')}</div>` : ''}</td>${td(x.com)}${td(x.div)}${td(x.pts)}${td(x.comb)}<td class="num ${clsU(x.tot)}" style="font-weight:800">${L(x.tot)}</td>${td(x.pagado)}<td class="num ${x.pendiente > 0.004 ? 'amb' : ''}" style="font-weight:700">${Math.abs(x.pendiente) < 0.005 ? '<span style="color:var(--mudo)">—</span>' : L(x.pendiente)}</td><td>${x.id ? `<button class="btn mini" onclick="abrirPago(${x.id}, ${Math.max(0, x.pendiente).toFixed(2)})">Pagar</button>` : ''}</td></tr>`).join('')}
-            </tbody><tfoot><tr><td>Total</td><td class="num">${L(T.com)}</td><td class="num">${L(T.div)}</td><td class="num">${L(T.pts)}</td><td class="num">${L(T.comb)}</td><td class="num">${L(T.tot)}</td><td class="num">${L(T.pag)}</td><td class="num">${L(T.pen)}</td><td></td></tr></tfoot></table>` : '<div class="vacio">No hay artículos con precio y envío real en el período</div>'}</div>
+            <div class="tabla-wrap">${repPersonas.length ? `<table><thead><tr><th>Persona</th><th class="num">Comisión vendedor</th><th class="num">Dividendo socio</th><th class="num">Puntos</th><th class="num">Combustible</th><th class="num">Total ganado</th>${verAnt ? '<th class="num">Venía de antes</th>' : ''}<th class="num">Pagado</th><th class="num">Pendiente al ${fFecha(corte)}</th><th></th></tr></thead><tbody>
+            ${repPersonas.map(x => `<tr><td><b style="color:#fff">${esc(x.nombre)}</b>${x.n ? `<div class="meta">${pl(x.n, 'artículo vendido', 'artículos vendidos')}</div>` : ''}</td>${td(x.com)}${td(x.div)}${td(x.pts)}${td(x.comb)}<td class="num ${clsU(x.tot)}" style="font-weight:800">${L(x.tot)}</td>${verAnt ? td(x.ant) : ''}${td(x.pagado)}<td class="num ${x.pendiente > 0.004 ? 'amb' : ''}" style="font-weight:700">${Math.abs(x.pendiente) < 0.005 ? '<span style="color:var(--mudo)">—</span>' : L(x.pendiente)}${corte < hoy() && Math.abs(x.pendHoy - x.pendiente) >= 0.5 ? `<div class="meta">hoy ${L(x.pendHoy)}</div>` : ''}</td><td>${x.id ? `<button class="btn mini" onclick="abrirPago(${x.id}, ${Math.max(0, x.pendHoy).toFixed(2)})">Pagar</button>` : ''}</td></tr>`).join('')}
+            </tbody><tfoot><tr><td>Total</td><td class="num">${L(T.com)}</td><td class="num">${L(T.div)}</td><td class="num">${L(T.pts)}</td><td class="num">${L(T.comb)}</td><td class="num">${L(T.tot)}</td>${verAnt ? `<td class="num">${L(repPersonas.reduce((a, x) => a + x.ant, 0))}</td>` : ''}<td class="num">${L(T.pag)}</td><td class="num">${L(T.pen)}</td><td></td></tr></tfoot></table>` : '<div class="vacio">No hay artículos con precio y envío real en el período</div>'}</div>
         </div>
         <div class="grid2">
             <div class="card">
@@ -981,11 +989,13 @@
             <label>Fecha<input class="inp" type="date" id="pg-fecha" value="${hoy()}"></label>
             <label>Persona<select class="inp" id="pg-vend">${opts(D.vendedores, 'IdVendedor', v => v.Nombre, x.id, 'Elegí la persona')}</select></label>
             <label>Concepto<select class="inp" id="pg-cxp">${opts(cxp, 'IdCuentasPorPagar', c => c.NombreCuenta, com && com.IdCuentasPorPagar, 'Elegí el concepto')}</select></label>
-            <label>Monto (L)<input class="inp" type="number" min="0" step="0.01" id="pg-monto" value="${x.monto || ''}"></label>
+            <label>Monto (L)<input class="inp" type="number" min="0" step="0.01" id="pg-monto" value="${x.monto || ''}" oninput="restoPago()"></label>
             <label>Forma<select class="inp" id="pg-forma" onchange="formaPago(this.value)"><option value="cuenta">Pago desde cuenta</option><option value="capital">Reinvertir a capital</option><option value="abono">Abono a un cliente</option></select></label>
             <label id="pg-cuenta-w">Cuenta<select class="inp" id="pg-cuenta">${opts(D.cuentas, 'IdCuentaBanco', nomCuenta, null, 'Elegí la cuenta')}</select></label>
             <label id="pg-cap-w" hidden>Aporte de capital con fecha<input class="inp" type="date" id="pg-fcap" value="${hoy()}"></label>
             <label id="pg-cli-w" hidden>Cliente<input class="inp" id="pg-cli" list="dl-clientes-pago" placeholder="Buscar cliente…"></label>
+            <label id="pg-ab-w" hidden>Abonar al cliente (L)<input class="inp" type="number" min="0" step="0.01" id="pg-abono" placeholder="Todo el monto" oninput="restoPago()"></label>
+            <label id="pg-resto-w" hidden><span id="pg-resto-t">Resto</span><select class="inp" id="pg-cuenta2">${opts(D.cuentas, 'IdCuentaBanco', nomCuenta, ((D.cuentas || []).find(c => /efectivo|caja/i.test(c.NombreCuenta)) || {}).IdCuentaBanco, 'Cuenta del resto')}</select></label>
             <label>Nota<input class="inp" id="pg-obs"></label>
             <div class="acciones"><button class="btn ok" onclick="guardarPago()">Registrar pago</button><button class="btn" onclick="edPago = null; pReparto()">Cancelar</button></div>
             <datalist id="dl-clientes-pago">${(D.clientes || []).map(c => `<option value="${esc(c.Nombre + (c.CodigoCliente ? ' (' + c.CodigoCliente + ')' : ''))}">`).join('')}</datalist>
@@ -993,9 +1003,17 @@
     }
     function formaPago(f) {
         document.getElementById('pg-cli-w').hidden = f !== 'abono';
+        document.getElementById('pg-ab-w').hidden = f !== 'abono'; restoPago();
         document.getElementById('pg-cuenta-w').hidden = f === 'capital';
         document.getElementById('pg-cap-w').hidden = f !== 'capital';
         if (f === 'capital') { const d = (D.cxp || []).find(c => /dividend/i.test(c.NombreCuenta)); if (d) document.getElementById('pg-cxp').value = d.IdCuentasPorPagar; }
+    }
+    // abono parcial: muestra cuánto queda para entregar desde otra cuenta (efectivo)
+    function restoPago() {
+        const g = id => document.getElementById(id), monto = num(g('pg-monto').value), ab = num(g('pg-abono').value);
+        const resto = g('pg-forma').value === 'abono' && ab > 0 && ab < monto ? monto - ab : 0;
+        g('pg-resto-w').hidden = !resto;
+        g('pg-resto-t').textContent = `Resto ${L(resto)} desde`;
     }
     async function guardarPago() {
         const v = id => document.getElementById(id).value;
@@ -1006,7 +1024,9 @@
             idCliente = c.IdCliente;
         }
         const reinvertir = v('pg-forma') === 'capital';
-        const cuerpo = { fecha: v('pg-fecha'), idVendedor: v('pg-vend'), idCxp: v('pg-cxp'), monto: v('pg-monto'), idCuenta: v('pg-cuenta'), idCliente, observaciones: v('pg-obs'), reinvertir, fechaCapital: v('pg-fcap') };
+        const montoAbono = idCliente ? v('pg-abono') : null;
+        if (idCliente && num(montoAbono) > num(v('pg-monto'))) { aviso('El abono no puede ser mayor que el monto', true); return; }
+        const cuerpo = { fecha: v('pg-fecha'), idVendedor: v('pg-vend'), idCxp: v('pg-cxp'), monto: v('pg-monto'), idCuenta: v('pg-cuenta'), idCliente, observaciones: v('pg-obs'), reinvertir, fechaCapital: v('pg-fcap'), montoAbono, idCuentaResto: v('pg-cuenta2') };
         try { await enviar('/api/finanzas/pago', 'POST', cuerpo); aviso(reinvertir ? 'Reinvertido: se pagó y quedó como aporte de capital' : idCliente ? 'Pago registrado como abono al cliente' : 'Pago registrado'); edPago = null; await recargar(); }
         catch (e) { aviso('No se pudo registrar: ' + e.message, true); }
     }
