@@ -864,9 +864,42 @@
                 </tbody></table>
             </div>
         </div>
+        <div class="card" id="rep-pagos"></div>
         <div class="card" id="rep-detalle"></div>
         </div>`;
+        pintarPagos();
         pintarDetalle();
+    }
+    // ── Historial de pagos a socios y vendedores (del período) ──
+    let pagPersona = '';
+    function pintarPagos() {
+        const el = document.getElementById('rep-pagos'); if (!el) return;
+        const vNom = id => { const x = (D.vendedores || []).find(z => z.IdVendedor === id); return x ? (x.Nombre || [x.Nombres, x.Apellidos].filter(Boolean).join(' ')) : ''; };
+        const todos = D.transacciones.filter(t => enPeriodo(t.Fecha)).map(t => ({ ...t, Vendedor: t.Vendedor || vNom(t.IdVendedor) }));
+        const personas = [...new Set(todos.map(t => t.Vendedor || 'Sin persona'))].sort();
+        if (pagPersona && !personas.includes(pagPersona)) pagPersona = '';
+        const lst = todos.filter(t => !pagPersona || (t.Vendedor || 'Sin persona') === pagPersona).sort((a, b) => b.Fecha.localeCompare(a.Fecha) || b.IdTransaccion - a.IdTransaccion);
+        const tot = lst.reduce((a, t) => a + num(t.Valor), 0);
+        const porTipo = new Map(); lst.forEach(t => { const k = t.CuentaPorPagar || 'Sin concepto'; porTipo.set(k, (porTipo.get(k) || 0) + num(t.Valor)); });
+        el.innerHTML = `
+            <div class="card-cab"><div><div class="card-tit">Historial de pagos a socios y vendedores</div><div class="card-sub">Cada pago registrado en el período, del más reciente al más viejo</div></div>
+                <div class="barra-ctl"><select class="inp" onchange="pagPersona = this.value; pintarPagos()"><option value="">Todas las personas</option>${personas.map(n => `<option${n === pagPersona ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select>
+                <button class="btn" onclick="exportarPagos()">Exportar a Excel</button></div></div>
+            ${lst.length ? `<div class="nota" style="margin:0 16px 10px">${pl(lst.length, 'pago', 'pagos')} por <b>${L(tot)}</b> · ${[...porTipo.entries()].map(([k, v]) => `${esc(k)} ${L(v)}`).join(' · ')}</div>
+            <div class="tabla-wrap"><table><thead><tr><th>Fecha</th><th>Persona</th><th>Concepto</th><th>Cuenta</th><th>Observaciones</th><th class="num">Monto</th></tr></thead><tbody>
+            ${lst.map(t => `<tr><td>${fFecha(t.Fecha)}</td><td><b style="color:#fff">${esc(t.Vendedor || 'Sin persona')}</b></td><td>${esc(t.CuentaPorPagar || '—')}</td><td>${t.Cuenta ? esc(t.Cuenta) : esReinvP(t) ? '<span class="meta">Reinvertido a capital</span>' : '<span class="meta">Sin cuenta</span>'}</td><td class="meta">${esc(t.Observaciones || '')}</td><td class="num">${L(num(t.Valor))}</td></tr>`).join('')}
+            </tbody><tfoot><tr><td colspan="5">Total</td><td class="num">${L(tot)}</td></tr></tfoot></table></div>` : '<div class="vacio">Sin pagos en el período</div>'}`;
+        window._pagos = lst;
+    }
+    const esReinvP = t => /^reinversi/i.test(String(t.Observaciones || ''));
+    async function exportarPagos() {
+        try { await cargarXLSX(); } catch (e) { aviso(e.message, true); return; }
+        const lst = window._pagos || [];
+        const ws = XLSX.utils.aoa_to_sheet([['Fecha', 'Persona', 'Concepto', 'Cuenta', 'Observaciones', 'Monto'], ...lst.map(t => [t.Fecha, t.Vendedor || 'Sin persona', t.CuentaPorPagar || '', t.Cuenta || (esReinvP(t) ? 'Reinvertido a capital' : 'Sin cuenta'), t.Observaciones || '', Math.round(num(t.Valor) * 100) / 100])]);
+        Object.keys(ws).forEach(a => { if (a[0] !== '!' && typeof ws[a].v === 'number') ws[a].z = '#,##0.00'; });
+        ws['!cols'] = [{ wch: 12 }, { wch: 28 }, { wch: 20 }, { wch: 20 }, { wch: 40 }, { wch: 14 }];
+        const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Pagos');
+        const nom = `MultiStore_pagos${pagPersona ? '_' + pagPersona.replace(/\s+/g, '_') : ''}.xlsx`; XLSX.writeFile(wb, nom); aviso('Excel descargado: ' + nom);
     }
     let edPago = null;
     function abrirPago(id, pendiente) { edPago = { id, monto: pendiente }; pReparto(); const el = document.getElementById('pg-monto'); if (el) { el.focus(); el.scrollIntoView({ block: 'center' }); } }
