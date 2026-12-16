@@ -41,10 +41,28 @@
         { href: '/asignar-vendedor.html', texto: 'Asignar vendedores', solo: true, badge: null, svg: '<path d="M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="22" y1="11" x2="16" y2="11"/>' },
         { href: '/catalogo.html', texto: 'Catálogo de artículos', solo: false, badge: null, svg: '<path d="M20 7H4a2 2 0 00-2 2v10a2 2 0 002 2h16a2 2 0 002-2V9a2 2 0 00-2-2z"/><path d="M16 3H8a2 2 0 00-2 2v2h12V5a2 2 0 00-2-2z"/>' },
         { href: '/finanzas.html', texto: 'Finanzas', solo: true, badge: null, svg: '<path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 6-6"/>' },
-        { href: '/cuentas.html', texto: 'Cuentas bancarias', solo: false, badge: null, svg: '<rect x="1" y="4" width="22" height="16" rx="2"/><line x1="1" y1="10" x2="23" y2="10"/><line x1="8" y1="15" x2="12" y2="15"/>' }
+        { href: '/cuentas.html', texto: 'Cuentas bancarias', solo: false, badge: null, svg: '<rect x="1" y="4" width="22" height="16" rx="2"/><line x1="1" y1="10" x2="23" y2="10"/><line x1="8" y1="15" x2="12" y2="15"/>' },
+        { href: '/usuarios.html', texto: 'Usuarios y permisos', solo: true, badge: null, svg: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><circle cx="12" cy="10" r="2.5"/><path d="M8.5 15.5a4 4 0 017 0"/>' }
       ]
     }
   ];
+
+  // Permisos del perfil: módulo = nombre de la página. 'no' | 'ver' | 'editar'.
+  // Las páginas marcadas "solo" son del administrador, menos Finanzas y Usuarios, que se pueden dar por perfil.
+  const POR_PERFIL = ['finanzas', 'usuarios'];
+  const modDe = href => href.replace(/^\//, '').replace(/\.html$/, '');
+  function puedeVer(item, u) {
+    if (u.esAdmin) return true;
+    const m = modDe(item.href), n = (u.permisos || {})[m];
+    if (item.solo) return POR_PERFIL.includes(m) && (n === 'ver' || n === 'editar');
+    return n !== 'no';
+  }
+  // Para las páginas: MS_PERMISO('finanzas') → 'editar' | 'ver' | 'no'
+  window.MS_PERMISO = function (m) {
+    const u = JSON.parse(localStorage.getItem('ms_usuario') || 'null') || {};
+    if (u.esAdmin) return 'editar';
+    return (u.permisos || {})[m] || (POR_PERFIL.includes(m) ? 'no' : 'editar');
+  };
 
   function buildSidebar() {
     const usuario = JSON.parse(localStorage.getItem('ms_usuario') || 'null');
@@ -57,11 +75,11 @@
     let navHtml = '';
     links.forEach(grupo => {
       if (grupo.soloGrupo && !esAdmin) return;
-      const visibles = grupo.items.filter(it => !it.solo || esAdmin);
+      const visibles = grupo.items.filter(it => puedeVer(it, usuario));
       if (!visibles.length) return;
       if (grupo.label) navHtml += `<div class="nav-label${grupo.soloGrupo ? ' solo-admin' : ''}">${grupo.label}</div>`;
       grupo.items.forEach(item => {
-        if (item.solo && !esAdmin) return;
+        if (!puedeVer(item, usuario)) return;
         const activo = pagina === item.href.replace('/', '') ? ' active' : '';
         const badgeHtml = item.badge
           ? `<span class="nav-badge ${item.badge.cls}" id="${item.badge.id}">0</span>`
@@ -85,11 +103,11 @@
         <button class="sb-pin" id="sb-pin" onclick="fijarMenu()" title="Dejar el menú fijo"><svg class="ico" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em;flex-shrink:0"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg></button>
         <button class="sb-close" onclick="cerrarMenu()" title="Cerrar menú"><svg class="ico" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-0.14em;flex-shrink:0"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
       </div>
-      <div class="sidebar-user">
-        <div class="avatar" id="avatar">${ini}</div>
+      <div class="sidebar-user" onclick="abrirMiPerfil()" title="Mi perfil" style="cursor:pointer">
+        <div class="avatar" id="avatar" style="overflow:hidden">${usuario.foto ? `<img src="${usuario.foto}" alt="" style="width:100%;height:100%;object-fit:cover">` : ini}</div>
         <div>
           <div class="user-info-name" id="user-name">${usuario.nombres} ${usuario.apellidos || ''}</div>
-          <div class="user-info-rol"  id="user-rol">${esAdmin ? 'Administrador' : 'Vendedor'}</div>
+          <div class="user-info-rol"  id="user-rol">${usuario.perfil || (esAdmin ? 'Administrador' : 'Vendedor')}</div>
         </div>
       </div>
       <nav class="nav">${navHtml}</nav>
@@ -160,10 +178,91 @@
     window.location.href = '/login.html';
   };
 
+  // Página sin permiso → al inicio
+  function revisarPagina(u) {
+    const item = links.flatMap(g => g.items).find(it => modDe(it.href) === modDe('/' + pagina));
+    if (item && !puedeVer(item, u) && modDe(item.href) !== 'dashboard') location.href = '/dashboard.html';
+  }
+  // Trae el perfil actualizado (permisos, foto, metas) sin volver a iniciar sesión
+  function refrescar() {
+    const u = JSON.parse(localStorage.getItem('ms_usuario') || 'null');
+    if (!u || !u.token) return;
+    fetch('/api/usuarios/yo').then(r => r.ok ? r.json() : null).then(j => {
+      if (!j || !j.ok) return;
+      const d = j.data, antes = JSON.stringify([u.esAdmin, u.permisos, u.foto, u.perfil]);
+      Object.assign(u, { esAdmin: !!d.esAdmin, permisos: d.permisos || {}, foto: d.Foto || null, perfil: d.Perfil || null, meta: { ventas: d.MetaVentas, articulos: d.MetaArticulos, ventasMes: d.VentasMes, articulosMes: d.ArticulosMes } });
+      localStorage.setItem('ms_usuario', JSON.stringify(u));
+      if (antes !== JSON.stringify([u.esAdmin, u.permisos, u.foto, u.perfil])) { buildSidebar(); revisarPagina(u); window.dispatchEvent(new Event('ms-permisos')); }
+    }).catch(() => {});
+  }
+
+  // ── Mi perfil: foto, contraseña y avance de la meta del mes ──
+  function reducirFoto(file) {
+    return new Promise((ok, no) => {
+      const img = new Image(), url = URL.createObjectURL(file);
+      img.onload = () => { const n = 200, c = document.createElement('canvas'), k = Math.max(n / img.width, n / img.height);
+        c.width = n; c.height = n; const w = img.width * k, h = img.height * k; c.getContext('2d').drawImage(img, (n - w) / 2, (n - h) / 2, w, h);
+        URL.revokeObjectURL(url); ok(c.toDataURL('image/jpeg', 0.82)); };
+      img.onerror = () => no(new Error('No pude leer esa imagen'));
+      img.src = url;
+    });
+  }
+  window.MS_REDUCIR_FOTO = reducirFoto;
+  window.abrirMiPerfil = function () {
+    const u = JSON.parse(localStorage.getItem('ms_usuario') || 'null'); if (!u) return;
+    let m = document.getElementById('mi-perfil'); if (m) m.remove();
+    const L = v => 'L ' + Number(v || 0).toLocaleString('es-HN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const mt = u.meta || {}, barra = (v, t) => t ? `<div style="height:6px;background:#1e2530;border-radius:4px;margin-top:6px;overflow:hidden"><div style="height:100%;width:${Math.min(100, v / t * 100)}%;background:${v >= t ? '#22c55e' : '#3b82f6'}"></div></div>` : '';
+    m = document.createElement('div'); m.id = 'mi-perfil';
+    m.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:400;display:flex;align-items:center;justify-content:center;padding:16px';
+    const ini = (u.nombres[0] + (u.apellidos ? u.apellidos[0] : '')).toUpperCase();
+    const inp = 'width:100%;background:#13181f;border:1px solid #1e2530;border-radius:7px;padding:9px 12px;color:#e2e8f0;font-size:13px;outline:none;margin-top:4px';
+    m.innerHTML = `<div style="background:#0d1017;border:1px solid #1e2530;border-radius:12px;width:380px;max-width:100%;padding:20px;color:#e2e8f0;font-family:'Segoe UI',sans-serif">
+      <div style="display:flex;gap:14px;align-items:center;margin-bottom:16px">
+        <label style="cursor:pointer;position:relative" title="Cambiar foto"><div id="mp-foto" style="width:64px;height:64px;border-radius:50%;overflow:hidden;background:linear-gradient(135deg,#1d4ed8,#7c3aed);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:20px">${u.foto ? `<img src="${u.foto}" style="width:100%;height:100%;object-fit:cover">` : ini}</div>
+          <input type="file" accept="image/*" id="mp-archivo" hidden><span style="position:absolute;bottom:-2px;right:-2px;background:#1e2530;border-radius:50%;width:22px;height:22px;display:flex;align-items:center;justify-content:center"><svg width="12" height="12" fill="none" stroke="#e2e8f0" stroke-width="2" viewBox="0 0 24 24"><path d="M23 19a2 2 0 01-2 2H3a2 2 0 01-2-2V8a2 2 0 012-2h4l2-3h6l2 3h4a2 2 0 012 2z"/><circle cx="12" cy="13" r="4"/></svg></span></label>
+        <div><div style="font-weight:700;font-size:15px;color:#fff">${u.nombres} ${u.apellidos || ''}</div><div style="font-size:11px;color:#6b7280;text-transform:uppercase;letter-spacing:1px">${u.perfil || (u.esAdmin ? 'Administrador' : 'Vendedor')}</div></div>
+      </div>
+      ${mt.ventas || mt.articulos ? `<div style="background:#13181f;border-radius:8px;padding:12px;margin-bottom:14px;font-size:12.5px"><div style="font-size:10px;color:#6b7280;text-transform:uppercase;letter-spacing:1px;margin-bottom:6px">Meta de este mes</div>
+        ${mt.ventas ? `<div style="margin-bottom:8px">Ventas: <b>${L(mt.ventasMes)}</b> de ${L(mt.ventas)}${barra(mt.ventasMes, mt.ventas)}</div>` : ''}
+        ${mt.articulos ? `<div>Artículos: <b>${mt.articulosMes || 0}</b> de ${mt.articulos}${barra(mt.articulosMes || 0, mt.articulos)}</div>` : ''}</div>` : ''}
+      <div style="font-size:10px;color:#6b7280;text-transform:uppercase;letter-spacing:1px">Cambiar contraseña</div>
+      <input type="password" id="mp-actual" placeholder="Contraseña actual" style="${inp}">
+      <input type="password" id="mp-nueva" placeholder="Contraseña nueva" style="${inp}">
+      <div id="mp-msg" style="font-size:12px;min-height:18px;margin-top:8px"></div>
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:6px">
+        <button id="mp-cerrar" style="background:none;border:1px solid #1e2530;color:#e2e8f0;border-radius:7px;padding:8px 14px;cursor:pointer">Cerrar</button>
+        <button id="mp-guardar" style="background:#2563eb;border:none;color:#fff;border-radius:7px;padding:8px 14px;cursor:pointer;font-weight:600">Guardar</button>
+      </div></div>`;
+    document.body.appendChild(m);
+    let foto;
+    const msg = (t, mal) => { const e = document.getElementById('mp-msg'); e.textContent = t; e.style.color = mal ? '#f87171' : '#4ade80'; };
+    m.onclick = e => { if (e.target === m) m.remove(); };
+    document.getElementById('mp-cerrar').onclick = () => m.remove();
+    document.getElementById('mp-archivo').onchange = async e => { const f = e.target.files[0]; if (!f) return;
+      try { foto = await reducirFoto(f); document.getElementById('mp-foto').innerHTML = `<img src="${foto}" style="width:100%;height:100%;object-fit:cover">`; msg('Foto lista, dale Guardar'); } catch (er) { msg(er.message, true); } };
+    document.getElementById('mp-guardar').onclick = async () => {
+      const b = {}; if (foto) b.foto = foto;
+      const nueva = document.getElementById('mp-nueva').value; if (nueva) { b.nueva = nueva; b.actual = document.getElementById('mp-actual').value; }
+      if (!Object.keys(b).length) { m.remove(); return; }
+      try { const r = await fetch('/api/usuarios/yo', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }).then(r => r.json());
+        if (!r.ok) throw new Error(r.error || 'No se pudo guardar');
+        if (foto) { u.foto = foto; localStorage.setItem('ms_usuario', JSON.stringify(u)); buildSidebar(); }
+        msg('Guardado'); setTimeout(() => m.remove(), 700);
+      } catch (er) { msg(er.message, true); }
+    };
+  };
+
   // Ejecutar cuando el DOM esté listo
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', buildSidebar);
-  } else {
+  function iniciar() {
     buildSidebar();
+    const u = JSON.parse(localStorage.getItem('ms_usuario') || 'null');
+    if (u) revisarPagina(u);
+    refrescar();
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', iniciar);
+  } else {
+    iniciar();
   }
 })();

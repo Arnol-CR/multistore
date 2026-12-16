@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MultiStore — Usuarios y permisos</title>
+    <link rel="icon" href="/assets/Recurso-3.ico" type="image/x-icon">
+    <style>
+        * { margin:0; padding:0; box-sizing:border-box; }
+        :root {
+            --fondo:#070910; --panel:#0d1017; --panel2:#13181f; --borde:#1e2530; --borde2:#2a3342;
+            --texto:#e2e8f0; --suave:#9ca3af; --tenue:#6b7280; --mudo:#4b5563;
+            --rosa:#E8327A; --naranja:#EF7A30; --verde:#4ade80; --rojo:#f87171; --ambar:#fbbf24; --azul:#60a5fa; --morado:#c084fc;
+        }
+        body { background:#0a0c10; font-family:'Segoe UI',sans-serif; color:var(--texto); display:flex; height:100vh; overflow:hidden; }
+        .overlay { display:none; position:fixed; inset:0; background:rgba(0,0,0,.6); z-index:98; }
+        .overlay.active { display:block; }
+
+        /* ── Sidebar (lo arma sidebar.js) ── */
+        .sidebar { width:230px; min-width:230px; background:#0d1017; border-right:1px solid #1e2530; display:flex; flex-direction:column; z-index:100; }
+        .sidebar-logo { padding:20px 18px; border-bottom:1px solid #1e2530; display:flex; align-items:center; gap:10px; }
+        .sidebar-logo img { width:38px; height:38px; object-fit:contain; }
+        .sidebar-logo-text { font-size:18px; font-weight:800; color:#fff; letter-spacing:-.5px; }
+        .sidebar-logo-text span { color:#3b82f6; }
+        .sidebar-user { padding:14px 18px; border-bottom:1px solid #1e2530; display:flex; align-items:center; gap:10px; }
+        .avatar { width:36px; height:36px; border-radius:50%; background:linear-gradient(135deg,#1d4ed8,#7c3aed); display:flex; align-items:center; justify-content:center; font-size:13px; font-weight:700; color:#fff; flex-shrink:0; }
+        .user-info-name { font-size:13px; font-weight:600; color:#d1d5db; }
+        .user-info-rol  { font-size:10px; color:#4b5563; text-transform:uppercase; letter-spacing:1px; }
+        .nav { flex:1; padding:12px 0; overflow-y:auto; }
+        .nav-label { font-size:10px; color:#374151; letter-spacing:2px; text-transform:uppercase; padding:10px 18px 4px; }
+        .nav-item { display:flex; align-items:center; gap:10px; padding:10px 18px; border-left:2px solid transparent; color:#6b7280; font-size:13.5px; text-decoration:none; }
+        .nav-item:hover { color:#e2e8f0; background:#13181f; }
+        .nav-item.active { color:#fff; background:linear-gradient(90deg,#1a2540,transparent); border-left-color:#3b82f6; }
+        .nav-item svg { width:17px; height:17px; flex-shrink:0; opacity:.7; }
+        .nav-badge { margin-left:auto; background:#1e3a5f; color:#60a5fa; font-size:10px; padding:2px 7px; border-radius:99px; font-weight:700; }
+        .sidebar-bottom { padding:14px 18px; border-top:1px solid #1e2530; }
+        .btn-salir { display:flex; align-items:center; gap:8px; color:#ef4444; font-size:13px; cursor:pointer; padding:8px 0; background:none; border:none; width:100%; }
+
+        /* ── Main ── */
+        .main { flex:1; display:flex; flex-direction:column; overflow:hidden; min-width:0; }
+        .topbar { background:var(--panel); border-bottom:1px solid var(--borde); padding:12px 20px; display:flex; align-items:center; gap:12px; flex-shrink:0; flex-wrap:wrap; }
+        .btn-menu { background:none; border:none; cursor:pointer; padding:4px; }
+        .topbar-title { font-size:16px; font-weight:700; color:#fff; }
+        .topbar-sub { font-size:11px; color:var(--mudo); margin-top:1px; }
+        .seg { margin-left:auto; display:flex; gap:3px; background:var(--panel2); border:1px solid var(--borde); border-radius:9px; padding:3px; }
+        .seg button { background:none; border:none; color:var(--tenue); font-size:12.5px; font-weight:600; padding:7px 14px; border-radius:7px; cursor:pointer; font-family:inherit; display:flex; align-items:center; gap:7px; white-space:nowrap; }
+        .seg button.on { background:var(--panel); color:#fff; box-shadow:0 1px 0 var(--borde2); }
+        .seg button:hover:not(.on) { color:var(--texto); }
+        .content { flex:1; overflow-y:auto; padding:20px 22px 60px; background:var(--fondo); }
+        .vista { display:none; }
+        .vista.on { display:block; }
+        .ico { width:16px; height:16px; flex-shrink:0; }
+        /* ── Componentes ── */
+        .seg { overflow-x:auto; max-width:100%; }
+        .periodo { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin:0 auto 16px; max-width:1400px; }
+        .chip { background:var(--panel); border:1px solid var(--borde); color:var(--suave); font:600 12px 'Segoe UI',sans-serif; padding:7px 12px; border-radius:999px; cursor:pointer; }
+        .chip:hover { color:#fff; border-color:var(--borde2); }
+        .chip.on { background:#1a2540; border-color:#2b4a7a; color:#fff; }
+        .inp { background:var(--panel); border:1px solid var(--borde); color:var(--texto); border-radius:8px; padding:7px 10px; font:13px 'Segoe UI',sans-serif; outline:none; }
+        .inp:focus { border-color:#3b82f6; }
+        .periodo .sep { color:var(--mudo); font-size:12px; }
+        .periodo .info { margin-left:auto; font-size:11.5px; color:var(--mudo); }
+        .wrap { max-width:1400px; margin:0 auto; }
+        .kpis { display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); gap:12px; margin-bottom:16px; }
+        .kpi { background:var(--panel); border:1px solid var(--borde); border-radius:12px; padding:14px 16px; min-width:0; }
+        .kpi-tit { font-size:10.5px; letter-spacing:1.4px; text-transform:uppercase; color:var(--tenue); font-weight:700; }
+        .kpi-val { font-size:22px; font-weight:800; color:#fff; margin-top:6px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+        .kpi-pie { font-size:11.5px; color:var(--tenue); margin-top:4px; }
+        .kpi.destacado { border-color:#14532d; background:linear-gradient(180deg,#0b1a12,var(--panel)); }
+        .pos { color:var(--verde); } .neg { color:var(--rojo); } .amb { color:var(--ambar); }
+        .grid2 { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.35fr); gap:16px; align-items:start; margin-bottom:16px; }
+        .card { background:var(--panel); border:1px solid var(--borde); border-radius:12px; min-width:0; margin-bottom:16px; }
+        .grid2 .card { margin-bottom:0; }
+        .card-cab { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:13px 16px; border-bottom:1px solid var(--borde); flex-wrap:wrap; }
+        .card-tit { font-size:13px; font-weight:700; color:#fff; }
+        .card-sub { font-size:11px; color:var(--mudo); margin-top:2px; }
+        .card-cuerpo { padding:14px 16px; }
+        .tabla-wrap { overflow-x:auto; }
+        table { width:100%; border-collapse:collapse; font-size:12.5px; }
+        th { text-align:left; font-size:10.5px; letter-spacing:1.2px; text-transform:uppercase; color:var(--tenue); font-weight:700; padding:9px 12px; border-bottom:1px solid var(--borde); white-space:nowrap; background:var(--panel); position:sticky; top:0; }
+        th.ord { cursor:pointer; user-select:none; }
+        th.ord:hover { color:#fff; }
+        td { padding:9px 12px; border-bottom:1px solid #141a22; color:#cbd5e1; vertical-align:top; }
+        tr:hover td { background:#0f141c; }
+        .num { text-align:right; white-space:nowrap; font-variant-numeric:tabular-nums; }
+        tfoot td { font-weight:800; color:#fff; border-top:1px solid var(--borde2); border-bottom:none; background:var(--panel2); }
+        .er td { padding:8px 14px; }
+        .er .tot td { font-weight:800; color:#fff; border-top:1px solid var(--borde2); }
+        .er .menos td:first-child { padding-left:26px; color:var(--suave); }
+        .er .sub td { font-size:11px; color:var(--mudo); padding-top:0; }
+        .tag { display:inline-block; font-size:10px; font-weight:700; padding:1px 7px; border-radius:999px; border:1px solid; vertical-align:1px; margin-left:6px; white-space:nowrap; }
+        .tag.est { color:#fbbf24; border-color:rgba(251,191,36,.35); background:rgba(251,191,36,.08); }
+        .tag.real { color:#4ade80; border-color:rgba(74,222,128,.35); background:rgba(74,222,128,.08); }
+        .tag.gris { color:var(--suave); border-color:var(--borde2); }
+        .meta { font-size:11px; color:var(--mudo); margin-top:2px; }
+        .barra-ctl { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+        .btn { background:var(--panel2); border:1px solid var(--borde2); color:var(--texto); font:600 12px 'Segoe UI',sans-serif; padding:7px 12px; border-radius:8px; cursor:pointer; display:inline-flex; align-items:center; gap:6px; }
+        .btn:hover { border-color:#3b82f6; }
+        label.chk { display:inline-flex; align-items:center; gap:6px; font-size:12.5px; color:var(--suave); cursor:pointer; }
+        .nota { font-size:12px; color:var(--suave); background:var(--panel2); border:1px solid var(--borde); border-left:3px solid var(--ambar); border-radius:8px; padding:10px 12px; margin-bottom:12px; line-height:1.5; }
+        .nota b { color:#fff; }
+        .vacio { padding:28px; text-align:center; color:var(--mudo); font-size:13px; }
+        .exp { cursor:pointer; }
+        .exp td:first-child::before { content:''; display:inline-block; width:0; height:0; border-left:5px solid var(--tenue); border-top:4px solid transparent; border-bottom:4px solid transparent; margin-right:8px; transition:transform .15s; }
+        .exp.abierto td:first-child::before { transform:rotate(90deg); }
+        .detalle td { background:#0a0e14; padding:0; }
+        .detalle table { font-size:12px; }
+        .detalle th { background:#0a0e14; position:static; }
+        .form { display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:10px; padding:14px 16px; border-bottom:1px solid var(--borde); background:#0b0f15; }
+        .form label { display:flex; flex-direction:column; gap:4px; font-size:10.5px; letter-spacing:1px; text-transform:uppercase; color:var(--tenue); font-weight:700; }
+        .form .inp { width:100%; text-transform:none; letter-spacing:0; font-weight:400; }
+        .form .acciones { display:flex; gap:8px; align-items:flex-end; }
+        .form[hidden] { display:none; }
+        .btn.prim { background:#1d4ed8; border-color:#1d4ed8; color:#fff; }
+        .btn.ok { background:#15803d; border-color:#15803d; color:#fff; }
+        .btn.mini { padding:4px 9px; font-size:11.5px; }
+        .btn:disabled { opacity:.35; cursor:default; }
+        .lnk { background:none; border:none; color:#93c5fd; font:600 12px 'Segoe UI',sans-serif; cursor:pointer; padding:0; text-decoration:underline; text-underline-offset:2px; }
+        td .inp.chico { width:90px; padding:5px 7px; font-size:12.5px; text-align:right; }
+        .cargando { padding:60px; text-align:center; color:var(--tenue); }
+        .avisos { font-size:12px; color:#fca5a5; background:#1f0707; border:1px solid #7f1d1d; border-radius:8px; padding:10px 12px; margin:0 auto 14px; max-width:1400px; display:none; }
+        /* ── Usuarios ── */
+        .seg { overflow-x:auto; max-width:100%; }
+        .foto { width:38px; height:38px; border-radius:50%; overflow:hidden; background:linear-gradient(135deg,#1d4ed8,#7c3aed); display:flex; align-items:center; justify-content:center; font-weight:700; font-size:13px; color:#fff; flex-shrink:0; }
+        .foto img { width:100%; height:100%; object-fit:cover; }
+        .foto.grande { width:84px; height:84px; font-size:26px; }
+        .persona { display:flex; align-items:center; gap:10px; }
+        .barra { height:6px; background:var(--borde); border-radius:4px; overflow:hidden; margin-top:5px; min-width:120px; }
+        .barra i { display:block; height:100%; background:#3b82f6; }
+        .barra i.ok { background:#22c55e; }
+        .estado { font-size:10.5px; font-weight:700; padding:2px 8px; border-radius:999px; border:1px solid; }
+        .estado.si { color:#4ade80; border-color:rgba(74,222,128,.35); background:rgba(74,222,128,.08); }
+        .estado.no { color:var(--tenue); border-color:var(--borde2); }
+        .estado.adm { color:#c084fc; border-color:rgba(192,132,252,.35); background:rgba(192,132,252,.08); }
+        .ficha { display:grid; grid-template-columns:110px 1fr; gap:18px; padding:16px; border-bottom:1px solid var(--borde); background:var(--panel2); }
+        .ficha .form { padding:0; border:none; background:none; }
+        .ficha-foto { display:flex; flex-direction:column; align-items:center; gap:8px; }
+        .perfiles { display:grid; grid-template-columns:repeat(auto-fill, minmax(260px, 1fr)); gap:14px; }
+        .perfil { background:var(--panel); border:1px solid var(--borde); border-radius:12px; padding:14px 16px; cursor:pointer; }
+        .perfil:hover { border-color:#3b82f6; }
+        .perfil.on { border-color:#3b82f6; background:#0a1525; }
+        .perfil-nom { font-weight:700; color:#fff; font-size:14px; }
+        .mods td select { min-width:170px; }
+        body.lectura .solo-editar { display:none !important; }
+        ::-webkit-scrollbar { width:6px; height:6px; }
+        ::-webkit-scrollbar-thumb { background:#1e2530; border-radius:3px; }
+        @media (max-width:768px) { .sidebar { position:fixed; top:0; left:0; bottom:0; transform:translateX(-100%); } .content { padding:14px 16px 40px; } .seg { margin-left:0; width:100%; } .ficha { grid-template-columns:1fr; } }
+    </style>
+</head>
+<body>
+
+<div class="overlay" id="overlay" onclick="cerrarMenu()"></div>
+<aside class="sidebar" id="sidebar"></aside>
+
+<main class="main">
+    <div class="topbar">
+        <button class="btn-menu" onclick="abrirMenu()" aria-label="Menú">
+            <svg width="22" height="22" fill="none" viewBox="0 0 24 24"><line x1="3" y1="6" x2="21" y2="6" stroke="#9ca3af" stroke-width="2"/><line x1="3" y1="12" x2="21" y2="12" stroke="#9ca3af" stroke-width="2"/><line x1="3" y1="18" x2="21" y2="18" stroke="#9ca3af" stroke-width="2"/></svg>
+        </button>
+        <div>
+            <div class="topbar-title">Usuarios y permisos</div>
+            <div class="topbar-sub">Quién entra, con qué perfil y qué módulos ve</div>
+        </div>
+        <div class="seg" id="tabs">
+            <button class="on" data-v="usuarios">Usuarios</button>
+            <button data-v="perfiles">Perfiles</button>
+        </div>
+    </div>
+    <div class="content">
+        <div class="wrap">
+            <div class="avisos" id="avisos" hidden></div>
+            <section class="vista on" id="v-usuarios"><div class="cargando">Cargando usuarios…</div></section>
+            <section class="vista" id="v-perfiles"></section>
+        </div>
+    </div>
+</main>
+<div id="toast" style="position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:#0b0f16;border:1px solid #2a3342;color:#e2e8f0;padding:10px 16px;border-radius:9px;font-size:13px;z-index:500;display:none"></div>
+
+<script src="/assets/sidebar.js"></script>
+<script>
+    const usuario = JSON.parse(localStorage.getItem('ms_usuario') || 'null');
+    if (!usuario) location.href = '/login.html';
+    const permUs = u => !u ? 'no' : u.esAdmin ? 'editar' : ((u.permisos || {}).usuarios || 'no');
+    if (usuario && permUs(usuario) === 'no') location.href = '/dashboard.html';
+    if (permUs(usuario) === 'ver') document.body.classList.add('lectura');
+    window.addEventListener('ms-permisos', () => { const p = permUs(JSON.parse(localStorage.getItem('ms_usuario') || 'null')); if (p === 'no') location.href = '/dashboard.html'; document.body.classList.toggle('lectura', p === 'ver'); pintar(); });
+
+    // Módulos que se dan por perfil. "nivel": true = tiene Solo ver / Ver y editar.
+    const MODULOS = [
+        ['Inicio', [['dashboard', 'Inicio']]],
+        ['Compras', [['crear-pedidos', 'Nuevo pedido'], ['pedidos', 'Detalle de pedido'], ['trazabilidad', 'Trazabilidad'], ['tracking', 'Envíos y casillero']]],
+        ['Ventas', [['cotizaciones', 'Cotizaciones'], ['asignar-precios', 'Precios de venta'], ['clientes', 'Clientes']]],
+        ['Administración', [['catalogo', 'Catálogo de artículos'], ['cuentas', 'Cuentas bancarias'], ['finanzas', 'Finanzas', true], ['usuarios', 'Usuarios y permisos', true]]]
+    ];
+    const SOLO_ADMIN = ['Administrar pedidos', 'Cobros a clientes', 'Asignar vendedores'];
+    const NIV = { no: 'Sin acceso', ver: 'Solo ver', editar: 'Ver y editar' };
+
+    let D = null, vista = 'usuarios', edU = null, edP = null, fotoNueva, buscar = '', verInactivos = false;
+    const $ = id => document.getElementById(id);
+    const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const L = v => 'L ' + Number(v || 0).toLocaleString('es-HN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const ini = u => ((u.Nombres || '?')[0] + ((u.Apellidos || '')[0] || '')).toUpperCase();
+    const fotoHtml = (u, cls) => `<div class="foto ${cls || ''}">${u.Foto ? `<img src="${u.Foto}" alt="">` : esc(ini(u))}</div>`;
+    const nT = t => String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+    function aviso(t, mal) { const e = $('toast'); e.textContent = t; e.style.borderColor = mal ? '#7f1d1d' : '#2a3342'; e.style.color = mal ? '#fca5a5' : '#e2e8f0'; e.style.display = 'block'; clearTimeout(e._t); e._t = setTimeout(() => e.style.display = 'none', 3500); }
+    async function enviar(url, metodo, cuerpo) {
+        const r = await fetch(url, { method: metodo, headers: { 'Content-Type': 'application/json' }, body: cuerpo ? JSON.stringify(cuerpo) : undefined });
+        const j = await r.json().catch(() => ({})); if (!r.ok || !j.ok) throw new Error(j.error || 'Error ' + r.status); return j;
+    }
+    async function cargar() {
+        try {
+            const j = await fetch('/api/usuarios').then(r => r.json());
+            if (!j.ok) throw new Error(j.error || 'No se pudo cargar');
+            D = j; $('avisos').hidden = true; pintar();
+        } catch (e) {
+            const a = $('avisos'); a.hidden = false;
+            a.textContent = /A_Perfiles|IdPerfil|Invalid object|Invalid column/i.test(e.message) ? 'Falta preparar la base: en la carpeta backend corré  node db/crear-perfiles.js  y recargá.' : e.message;
+            $('v-usuarios').innerHTML = '';
+        }
+    }
+    document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => {
+        document.querySelectorAll('#tabs button').forEach(x => x.classList.toggle('on', x === b));
+        vista = b.dataset.v; document.querySelectorAll('.vista').forEach(v => v.classList.toggle('on', v.id === 'v-' + vista)); pintar();
+    });
+    function pintar() { if (!D) return; vista === 'usuarios' ? pUsuarios() : pPerfiles(); }
+
+    // ══════════ USUARIOS ══════════
+    function barra(v, t) { if (!t) return '<span class="meta">Sin meta</span>'; const p = Math.min(100, v / t * 100); return `<div class="barra"><i class="${v >= t ? 'ok' : ''}" style="width:${p}%"></i></div>`; }
+    function pUsuarios() {
+        const q = nT(buscar).split(/\s+/).filter(Boolean);
+        const lst = D.usuarios.filter(u => (verInactivos || u.Activo) && (!q.length || q.every(w => nT([u.Nombres, u.Apellidos, u.Correo, u.Perfil, u.CodigoVendedor, u.Celular].join(' ')).includes(w))));
+        const act = D.usuarios.filter(u => u.Activo);
+        const mes = new Date().toLocaleDateString('es-HN', { month: 'long' });
+        const conMeta = act.filter(u => num(u.MetaVentas) > 0), cumplen = conMeta.filter(u => num(u.VentasMes) >= num(u.MetaVentas));
+        $('v-usuarios').innerHTML = `
+        <div class="kpis">
+            <div class="kpi"><div class="kpi-tit">Usuarios activos</div><div class="kpi-val">${act.length}</div><div class="kpi-pie">${D.usuarios.length - act.length} inactivos</div></div>
+            <div class="kpi"><div class="kpi-tit">Administradores</div><div class="kpi-val">${act.filter(u => u.EsAdmin).length}</div><div class="kpi-pie">Ven y editan todo</div></div>
+            <div class="kpi"><div class="kpi-tit">Ventas de ${mes}</div><div class="kpi-val">${L(act.reduce((a, u) => a + num(u.VentasMes), 0))}</div><div class="kpi-pie">Por fecha del pedido</div></div>
+            <div class="kpi"><div class="kpi-tit">Metas cumplidas</div><div class="kpi-val">${cumplen.length} de ${conMeta.length}</div><div class="kpi-pie">Meta de ventas del mes</div></div>
+        </div>
+        <div class="card">
+            <div class="card-cab"><div><div class="card-tit">Usuarios</div><div class="card-sub">Tocá Editar para cambiar sus datos, perfil, contraseña, foto o metas</div></div>
+                <div class="barra-ctl">
+                    <input class="inp" id="u-buscar" placeholder="Buscar nombre, correo, perfil…" value="${esc(buscar)}" style="width:220px">
+                    <label class="chk"><input type="checkbox" ${verInactivos ? 'checked' : ''} onchange="verInactivos = this.checked; pUsuarios()"> Ver inactivos</label>
+                    <button class="btn prim solo-editar" onclick="nuevoUsuario()">+ Nuevo usuario</button>
+                </div></div>
+            ${edU ? fichaUsuario() : ''}
+            <div class="tabla-wrap">${lst.length ? `<table><thead><tr><th>Usuario</th><th>Perfil</th><th>Celular</th><th>Ventas de ${mes}</th><th>Artículos de ${mes}</th><th>Estado</th><th></th></tr></thead><tbody>
+            ${lst.map(u => `<tr><td><div class="persona">${fotoHtml(u)}<div><b style="color:#fff">${esc([u.Nombres, u.Apellidos].filter(Boolean).join(' '))}</b><div class="meta">${esc(u.Correo || '')}${u.CodigoVendedor ? ' · ' + esc(u.CodigoVendedor) : ''}</div></div></div></td>
+                <td>${u.Perfil ? `<span class="estado ${u.EsAdmin ? 'adm' : 'no'}">${esc(u.Perfil)}</span>` : '<span class="meta">Sin perfil</span>'}</td>
+                <td>${esc(u.Celular || '—')}</td>
+                <td>${L(u.VentasMes)}${num(u.MetaVentas) ? `<div class="meta">meta ${L(u.MetaVentas)} · ${Math.round(num(u.VentasMes) / num(u.MetaVentas) * 100)}%</div>` : ''}${barra(num(u.VentasMes), num(u.MetaVentas))}</td>
+                <td>${num(u.ArticulosMes)}${num(u.MetaArticulos) ? `<div class="meta">meta ${u.MetaArticulos} · ${Math.round(num(u.ArticulosMes) / num(u.MetaArticulos) * 100)}%</div>` : ''}${barra(num(u.ArticulosMes), num(u.MetaArticulos))}</td>
+                <td><span class="estado ${u.Activo ? 'si' : 'no'}">${u.Activo ? 'Activo' : 'Inactivo'}</span></td>
+                <td><button class="btn mini solo-editar" onclick="editarUsuario(${u.IdVendedor})">Editar</button></td></tr>`).join('')}
+            </tbody></table>` : '<div class="vacio">No hay usuarios con ese filtro</div>'}</div>
+        </div>`;
+        const b = $('u-buscar'); b.oninput = () => { buscar = b.value; clearTimeout(b._t); b._t = setTimeout(() => { pUsuarios(); const n = $('u-buscar'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }, 250); };
+    }
+    const num = v => Number(v) || 0;
+    function nuevoUsuario() { edU = { IdVendedor: 0, Activo: true, IdPerfil: (D.perfiles.find(p => !p.EsAdmin) || D.perfiles[0] || {}).IdPerfil }; fotoNueva = undefined; pUsuarios(); $('fu-nom').focus(); }
+    function editarUsuario(id) { edU = { ...D.usuarios.find(u => u.IdVendedor === id) }; fotoNueva = undefined; pUsuarios(); $('fu-nom').scrollIntoView({ block: 'center' }); }
+    function fichaUsuario() {
+        const u = edU, f = fotoNueva !== undefined ? fotoNueva : u.Foto;
+        return `<div class="ficha">
+            <div class="ficha-foto">${fotoHtml({ ...u, Foto: f }, 'grande')}
+                <label class="btn mini" style="cursor:pointer">Subir foto<input type="file" accept="image/*" hidden onchange="subirFoto(this)"></label>
+                ${f ? '<button class="lnk" onclick="fotoNueva = null; pUsuarios()">Quitar foto</button>' : ''}</div>
+            <div class="form">
+                <label>Nombres<input class="inp" id="fu-nom" value="${esc(u.Nombres || '')}"></label>
+                <label>Apellidos<input class="inp" id="fu-ape" value="${esc(u.Apellidos || '')}"></label>
+                <label>Correo (para entrar)<input class="inp" id="fu-cor" value="${esc(u.Correo || '')}"></label>
+                <label>${u.IdVendedor ? 'Nueva contraseña' : 'Contraseña'}<input class="inp" type="password" id="fu-cla" placeholder="${u.IdVendedor ? 'Dejala vacía para no cambiarla' : ''}" autocomplete="new-password"></label>
+                <label>Perfil<select class="inp" id="fu-per">${D.perfiles.map(p => `<option value="${p.IdPerfil}"${p.IdPerfil === u.IdPerfil ? ' selected' : ''}>${esc(p.Nombre)}${p.EsAdmin ? ' (administrador)' : ''}</option>`).join('')}</select></label>
+                <label>Celular<input class="inp" id="fu-cel" value="${esc(u.Celular || '')}"></label>
+                <label>DNI<input class="inp" id="fu-dni" value="${esc(u.DNI || '')}"></label>
+                <label>Código de vendedor<input class="inp" id="fu-cod" value="${esc(u.CodigoVendedor || '')}"></label>
+                <label>Meta de ventas al mes (L)<input class="inp" type="number" min="0" step="100" id="fu-mv" value="${num(u.MetaVentas) || ''}" placeholder="Sin meta"></label>
+                <label>Meta de artículos al mes<input class="inp" type="number" min="0" step="1" id="fu-ma" value="${num(u.MetaArticulos) || ''}" placeholder="Sin meta"></label>
+                <label class="chk" style="flex-direction:row;align-items:center;text-transform:none;letter-spacing:0;font-size:12.5px"><input type="checkbox" id="fu-act" ${u.Activo ? 'checked' : ''}> Activo (puede entrar)</label>
+                <div class="acciones"><button class="btn ok" onclick="guardarUsuario()">${u.IdVendedor ? 'Guardar cambios' : 'Crear usuario'}</button><button class="btn" onclick="edU = null; pUsuarios()">Cancelar</button></div>
+            </div></div>`;
+    }
+    async function subirFoto(inp) {
+        const f = inp.files[0]; if (!f) return;
+        try { fotoNueva = await MS_REDUCIR_FOTO(f); guardarBorrador(); pUsuarios(); } catch (e) { aviso(e.message, true); }
+    }
+    // mantiene lo escrito al repintar (por ejemplo al subir la foto)
+    function guardarBorrador() {
+        const v = id => $(id) ? $(id).value : undefined;
+        if (!$('fu-nom')) return;
+        Object.assign(edU, { Nombres: v('fu-nom'), Apellidos: v('fu-ape'), Correo: v('fu-cor'), IdPerfil: +v('fu-per'), Celular: v('fu-cel'), DNI: v('fu-dni'), CodigoVendedor: v('fu-cod'), MetaVentas: v('fu-mv'), MetaArticulos: v('fu-ma'), Activo: $('fu-act').checked });
+    }
+    async function guardarUsuario() {
+        guardarBorrador();
+        const u = edU, cuerpo = { nombres: u.Nombres, apellidos: u.Apellidos, correo: u.Correo, contrasena: $('fu-cla').value, idPerfil: u.IdPerfil, celular: u.Celular, dni: u.DNI, codigo: u.CodigoVendedor,
+            metaVentas: u.MetaVentas, metaArticulos: u.MetaArticulos, activo: u.Activo };
+        if (fotoNueva !== undefined) cuerpo.foto = fotoNueva;
+        try {
+            await enviar('/api/usuarios' + (u.IdVendedor ? '/' + u.IdVendedor : ''), u.IdVendedor ? 'PUT' : 'POST', cuerpo);
+            aviso(u.IdVendedor ? 'Usuario actualizado' : 'Usuario creado'); edU = null; fotoNueva = undefined; await cargar();
+        } catch (e) { aviso(e.message, true); }
+    }
+
+    // ══════════ PERFILES ══════════
+    function pPerfiles() {
+        const p = edP;
+        $('v-perfiles').innerHTML = `
+        <div class="card">
+            <div class="card-cab"><div><div class="card-tit">Perfiles</div><div class="card-sub">Un perfil dice qué módulos ve cada usuario. Tocá uno para editarlo.</div></div>
+                <button class="btn prim solo-editar" onclick="edP = { IdPerfil: 0, Nombre: '', EsAdmin: false, Permisos: {} }; pPerfiles()">+ Nuevo perfil</button></div>
+            <div class="card-cuerpo"><div class="perfiles">
+            ${D.perfiles.map(x => `<div class="perfil${p && p.IdPerfil === x.IdPerfil ? ' on' : ''}" onclick="editarPerfil(${x.IdPerfil})">
+                <div class="perfil-nom">${esc(x.Nombre)} ${x.EsAdmin ? '<span class="estado adm" style="margin-left:6px">Administrador</span>' : ''}</div>
+                <div class="meta">${x.Usuarios} ${x.Usuarios === 1 ? 'usuario' : 'usuarios'}</div>
+                <div class="meta" style="margin-top:8px">${x.EsAdmin ? 'Ve y edita todo el sistema' : resumenPermisos(x.Permisos)}</div></div>`).join('')}
+            </div></div>
+        </div>
+        ${p ? fichaPerfil() : ''}`;
+    }
+    function nivelDe(perm, m, conNivel) { const n = perm[m]; return conNivel ? (n || 'no') : (n === 'no' ? 'no' : 'editar'); }
+    function resumenPermisos(perm) {
+        const ocultos = [], especiales = [];
+        MODULOS.forEach(([, ms]) => ms.forEach(([m, t, conNivel]) => { const n = nivelDe(perm, m, conNivel); if (conNivel) { if (n !== 'no') especiales.push(`${t}: ${NIV[n].toLowerCase()}`); } else if (n === 'no') ocultos.push(t); }));
+        return [especiales.join(' · '), ocultos.length ? 'No ve: ' + ocultos.join(', ') : 'Ve los demás módulos'].filter(Boolean).join('<br>');
+    }
+    function editarPerfil(id) { const x = D.perfiles.find(p => p.IdPerfil === id); edP = { ...x, Permisos: { ...x.Permisos } }; pPerfiles(); }
+    function fichaPerfil() {
+        const p = edP;
+        return `<div class="card">
+            <div class="card-cab"><div><div class="card-tit">${p.IdPerfil ? 'Editar perfil' : 'Nuevo perfil'}</div><div class="card-sub">Los cambios aplican a todos los usuarios con este perfil, sin que tengan que volver a entrar</div></div></div>
+            <div class="form">
+                <label>Nombre del perfil<input class="inp" id="fp-nom" value="${esc(p.Nombre)}" placeholder="Vendedor, Socio, Bodega…"></label>
+                <label class="chk" style="flex-direction:row;align-items:center;text-transform:none;letter-spacing:0;font-size:12.5px"><input type="checkbox" id="fp-adm" ${p.EsAdmin ? 'checked' : ''} onchange="edP.EsAdmin = this.checked; leerMods(); pPerfiles()"> Es administrador (ve y edita todo)</label>
+            </div>
+            ${p.EsAdmin ? '<div class="vacio">Un administrador tiene acceso completo a todos los módulos.</div>' : `<div class="tabla-wrap"><table class="mods"><thead><tr><th>Módulo</th><th>Acceso</th></tr></thead><tbody>
+            ${MODULOS.map(([g, ms]) => `<tr><td colspan="2" class="meta" style="text-transform:uppercase;letter-spacing:1.5px;font-weight:700;padding-top:14px">${g}</td></tr>` + ms.map(([m, t, conNivel]) => `<tr><td>${t}${conNivel ? '<div class="meta">Solo ver: consulta todo, pero no registra, edita ni elimina</div>' : ''}</td><td>
+                <select class="inp" data-mod="${m}">${(conNivel ? ['no', 'ver', 'editar'] : ['editar', 'no']).map(n => `<option value="${n}"${nivelDe(p.Permisos, m, conNivel) === n ? ' selected' : ''}>${conNivel ? NIV[n] : n === 'no' ? 'Oculto' : 'Visible'}</option>`).join('')}</select></td></tr>`).join('')).join('')}
+            <tr><td colspan="2" class="meta" style="padding-top:14px">Solo para administradores: ${SOLO_ADMIN.join(', ')}.</td></tr>
+            </tbody></table></div>`}
+            <div class="card-cuerpo" style="display:flex;gap:8px">
+                <button class="btn ok solo-editar" onclick="guardarPerfil()">${p.IdPerfil ? 'Guardar cambios' : 'Crear perfil'}</button>
+                <button class="btn" onclick="edP = null; pPerfiles()">Cancelar</button>
+                ${p.IdPerfil ? '<button class="btn solo-editar" style="margin-left:auto;color:#fca5a5" onclick="eliminarPerfil()">Eliminar perfil</button>' : ''}
+            </div>
+        </div>`;
+    }
+    function leerMods() {
+        if ($('fp-nom')) edP.Nombre = $('fp-nom').value;
+        document.querySelectorAll('[data-mod]').forEach(s => edP.Permisos[s.dataset.mod] = s.value);
+    }
+    async function guardarPerfil() {
+        leerMods();
+        try {
+            await enviar('/api/usuarios/perfiles' + (edP.IdPerfil ? '/' + edP.IdPerfil : ''), edP.IdPerfil ? 'PUT' : 'POST', { nombre: edP.Nombre, esAdmin: edP.EsAdmin, permisos: edP.Permisos });
+            aviso('Perfil guardado'); edP = null; await cargar();
+        } catch (e) { aviso(e.message, true); }
+    }
+    async function eliminarPerfil() {
+        if (!confirm(`¿Eliminar el perfil "${edP.Nombre}"?`)) return;
+        try { await enviar('/api/usuarios/perfiles/' + edP.IdPerfil, 'DELETE'); aviso('Perfil eliminado'); edP = null; await cargar(); }
+        catch (e) { aviso(e.message, true); }
+    }
+
+    cargar();
+</script>
+</body>
+</html>

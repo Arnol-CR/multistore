@@ -1,5 +1,5 @@
 const { sql, poolPromise } = require('../db/connection');
-const { firmar } = require('../middleware/auth.middleware');
+const { firmar, perfilDe, limpiarCache } = require('../middleware/auth.middleware');
 
 const login = async (req, res) => {
     try {
@@ -19,7 +19,11 @@ const login = async (req, res) => {
         }
 
         const vendedor = result.recordset[0];
-        const sesion = { id: vendedor.IdVendedor, esAdmin: !!vendedor.EsAdministrador };
+        limpiarCache();
+        const p = await perfilDe(vendedor.IdVendedor).catch(() => null);
+        if (p && !p.activo) return res.status(401).json({ ok: false, mensaje: 'Tu usuario está desactivado. Hablá con el administrador.' });
+        const esAdmin = p ? p.esAdmin : !!vendedor.EsAdministrador;
+        const sesion = { id: vendedor.IdVendedor, esAdmin };
         res.json({
             ok: true,
             usuario: {
@@ -29,7 +33,9 @@ const login = async (req, res) => {
                 apellidos:vendedor.Apellidos,
                 correo:   vendedor.Correo,
                 codigo:   vendedor.CodigoVendedor,
-                esAdmin:  vendedor.EsAdministrador
+                esAdmin:  esAdmin,
+                perfil:   p ? p.perfil : null,
+                permisos: p ? p.permisos : {}
             }
         });
 

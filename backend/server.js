@@ -55,6 +55,7 @@ app.use('/api/cotizaciones', cotizacionesRoutes);
 app.use('/api/inicio', require('./routes/inicio.routes'));
 app.use('/api/finanzas', require('./routes/finanzas.routes'));
 app.use('/api/trazabilidad', require('./routes/trazabilidad.routes'));
+app.use('/api/usuarios', require('./routes/usuarios.routes'));
 
 app.get('/', (req, res) => {
     res.sendFile(path.join(__dirname, '../frontend/login.html'));

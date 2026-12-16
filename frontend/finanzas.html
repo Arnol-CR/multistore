@@ -151,6 +151,11 @@
         .explica { line-height:1.7; padding:4px 0 4px 6px; white-space:normal; }
         .explica b { color:var(--texto); font-weight:600; }
         .form [hidden] { display:none !important; }
+        /* Solo lectura: se ocultan los botones que registran, editan o eliminan (el servidor tampoco lo permite) */
+        body.lectura [id^="v-"] button:not([onclick^="exportar"]):not(.chip) { display:none !important; }
+        body.lectura [id^="v-"] input:not([type="date"]):not([id^="rd-"]):not([id="buscar"]), body.lectura [id^="v-"] .form { pointer-events:none; }
+        body.lectura [id^="v-"] .form { display:none !important; }
+        body.lectura .titulo-wrap::after, body.lectura .topbar-title::after { content:'Solo lectura'; margin-left:10px; font-size:10px; font-weight:700; letter-spacing:1px; text-transform:uppercase; color:#93c5fd; background:#0c1a30; border:1px solid #1e3a5f; border-radius:999px; padding:2px 8px; vertical-align:middle; }
 </style>
 </head>
 <body>
@@ -231,7 +236,12 @@
 <script>
     const usuario = JSON.parse(localStorage.getItem('ms_usuario') || 'null');
     if (!usuario) window.location.href = '/login.html';
-    else if (!usuario.esAdmin) window.location.href = '/dashboard.html';
+    // Permiso según el perfil: editar (todo), ver (solo lectura) o sin acceso
+    const permFin = u => !u ? 'no' : u.esAdmin ? 'editar' : ((u.permisos || {}).finanzas || 'no');
+    const PERM_FIN = permFin(usuario);
+    if (usuario && PERM_FIN === 'no') window.location.href = '/dashboard.html';
+    if (PERM_FIN === 'ver') document.body.classList.add('lectura');
+    window.addEventListener('ms-permisos', () => { const p = permFin(JSON.parse(localStorage.getItem('ms_usuario') || 'null')); if (p === 'no') location.href = '/dashboard.html'; document.body.classList.toggle('lectura', p === 'ver'); });
 
     // ══════════ Utilidades ══════════
     const esc = t => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
