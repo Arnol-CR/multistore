@@ -253,6 +253,14 @@
     };
   };
 
+  // Sin textos de ayuda en todo el sistema: subtítulos explicativos y notas (se dejan fechas y datos que cambian)
+  (function () {
+    if (document.getElementById('ms-sin-ayuda')) return;
+    const st = document.createElement('style'); st.id = 'ms-sin-ayuda';
+    st.textContent = '.card-sub:not(#ep-cli), .nota, .tip, .ayuda, .topbar-sub:not(#cot-sub):not(#fecha-hoy):not(#topbar-fecha) { display:none !important; }';
+    document.head.appendChild(st);
+  })();
+
   // Ejecutar cuando el DOM esté listo
   function iniciar() {
     buildSidebar();

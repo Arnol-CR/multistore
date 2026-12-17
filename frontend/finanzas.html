@@ -1374,21 +1374,21 @@
                     ${bancos.map(b => ln(esc(b.nombre), b.saldo, '', 'sub')).join('')}
                     ${ln('Bancos', totBancos, '', 'tot')}
                     ${ln('Clientes que deben', cxc, pl(nDeben, 'cliente', 'clientes'))}
-                    ${ventaSinCli > 0.5 ? ln('Ventas sin cliente asignado', ventaSinCli, 'Artículos con precio sin cliente') : ''}
-                    ${ln('Mercadería vendida en camino', costoCamino, pl(enCamino.length, 'artículo', 'artículos') + ' con precio sin orden de pago: lo que costaron')}
-                    ${ln('Mercadería sin vender', inventario, pl(sinVender.length, 'artículo sin precio', 'artículos sin precio'))}
+                    ${ventaSinCli > 0.5 ? ln('Ventas sin cliente asignado', ventaSinCli, '') : ''}
+                    ${ln('Mercadería vendida en camino', costoCamino, pl(enCamino.length, 'artículo', 'artículos'))}
+                    ${ln('Mercadería sin vender', inventario, pl(sinVender.length, 'artículo', 'artículos'))}
                     ${ln('Total', activos, '', 'tot grande')}
                 </tbody></table></div>
                 <div><div class="bal-tit">Lo que debemos</div><table class="bal"><tbody>
                     ${ln('Saldo a favor de clientes', favor, pl(nFavor, 'cliente', 'clientes'))}
-                    ${ln('Por pagar a socios y vendedores', porPagar, 'Lo que "se le debe" a cada uno, arriba')}
-                    ${ln('Ventas por entregar', ventaCamino, 'Ya tienen precio, pero aún no son utilidad (sin orden de pago)')}
+                    ${ln('Por pagar a socios y vendedores', porPagar, '')}
+                    ${ln('Ventas por entregar', ventaCamino, '')}
                     ${ln('Total', pasivos, '', 'tot grande')}
                 </tbody></table></div>
                 <div><div class="bal-tit">De los socios</div><table class="bal"><tbody>
-                    ${ln('Capital aportado', capital, 'Incluye la utilidad reinvertida')}
-                    ${ln('Ajustes y saldos iniciales de cuentas', ajustes, 'Las transferencias entre cuentas se anulan')}
-                    ${ln('Utilidad sin repartir', retenida, 'Lo que aún no es comisión ni dividendo')}
+                    ${ln('Capital aportado', capital, '')}
+                    ${ln('Ajustes y saldos iniciales de cuentas', ajustes, '')}
+                    ${ln('Utilidad sin repartir', retenida, '')}
                     ${ln('Total', patrimonio, '', 'tot grande')}
                 </tbody></table></div>
             </div>
@@ -1397,9 +1397,9 @@
         <div class="card">
             <div class="card-cab"><div><div class="card-tit">4. ${Math.abs(dif) < 1 ? 'El balance cuadra' : 'Por qué no cuadra'}</div><div class="card-sub">Diferencia = lo que tenemos − (lo que debemos + lo de los socios) = <b>${L(dif)}</b></div></div></div>
             ${Math.abs(dif) < 1 && !causas.length ? '<div class="vacio">Todo registrado: bancos, clientes, mercadería, pagos y capital cuadran.</div>' : `<div class="tabla-wrap"><table><thead><tr><th>Causa encontrada</th><th class="num">Efecto</th></tr></thead><tbody>
-            ${causas.map(c => `<tr><td>${c[0]}${c[2] ? `<div class="meta">${c[2]}</div>` : ''}</td><td class="num">${L(c[1])}</td></tr>`).join('')}
+            ${causas.map(c => `<tr><td>${c[0]}</td><td class="num">${L(c[1])}</td></tr>`).join('')}
             <tr><td><b>Diferencia explicada</b></td><td class="num"><b>${L(explicada)}</b></td></tr>
-            <tr><td><b>Sin explicar</b>${Math.abs(sinExplicar) >= 1 ? '<div class="meta">Revisá movimientos con otra fecha, pagos duplicados o gastos no registrados.</div>' : ''}</td><td class="num ${Math.abs(sinExplicar) >= 1 ? 'amb' : ''}"><b>${Math.abs(sinExplicar) < 1 ? 'L 0.00' : L(sinExplicar)}</b></td></tr>
+            <tr><td><b>Sin explicar</b></td><td class="num ${Math.abs(sinExplicar) >= 1 ? 'amb' : ''}"><b>${Math.abs(sinExplicar) < 1 ? 'L 0.00' : L(sinExplicar)}</b></td></tr>
             </tbody></table></div>`}
             <div class="nota" style="margin:12px 16px 14px">Efecto positivo: hace que lo que tenemos se vea más alto de lo que debería (por ejemplo, una compra que no se descontó del banco). Negativo: lo contrario.</div>
         </div>`;
