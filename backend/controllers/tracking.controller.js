@@ -467,6 +467,41 @@ const editarOrden = async (req, res) => {
     }
 };
 
+// Eliminar una orden de pago (por ejemplo, creada dos veces).
+// Sus trackings vuelven a "Orden de pago" (sin orden) y se les quita el envío real a sus artículos.
+// El combustible del día se borra solo si ninguna otra orden lo usa y no está marcado como pagado.
+const eliminarOrden = async (req, res) => {
+    const id = parseInt(req.params.idOrden);
+    if (!id) return res.status(400).json({ ok: false, error: 'Orden no válida' });
+    const pool = await poolPromise;
+    const tx = new sql.Transaction(pool);
+    try {
+        await tx.begin();
+        const o = (await new sql.Request(tx).input('Id', sql.Int, id).query(`SELECT IdOrden, NumeroOrden, IdCombustible FROM C_OrdenesEntrega WHERE IdOrden = @Id`)).recordset[0];
+        if (!o) throw new Error('No encontré la orden');
+        const segs = (await new sql.Request(tx).input('Id', sql.Int, id).query(`SELECT DISTINCT IdSeguimiento FROM C_EntradasCasillero WHERE IdOrden = @Id`)).recordset.map(r => r.IdSeguimiento);
+        for (const s of segs) {
+            await new sql.Request(tx).input('Id', sql.Int, id).input('S', sql.Int, s).query(`
+                UPDATE C_EntradasCasillero SET IdOrden = NULL, PesoGramosReal = NULL, ValorPesoReal = NULL WHERE IdOrden = @Id AND IdSeguimiento = @S;
+                UPDATE C_Seguimientos SET IdEstado = 3 WHERE IdSeguimiento = @S;
+                UPDATE C_DetallePedido SET PeroCobradoReal = NULL, ValorCobradoReal = NULL WHERE IdSeguimiento = @S;`);
+        }
+        await new sql.Request(tx).input('Id', sql.Int, id).query(`DELETE FROM C_OrdenesEntrega WHERE IdOrden = @Id`);
+        let combBorrado = false;
+        if (o.IdCombustible) {
+            const r = await new sql.Request(tx).input('C', sql.Int, o.IdCombustible).query(`
+                DELETE FROM C_Combustible WHERE IdCombustible = @C AND ISNULL(EstaCancelado, 0) = 0
+                  AND NOT EXISTS (SELECT 1 FROM C_OrdenesEntrega WHERE IdCombustible = @C)`);
+            combBorrado = r.rowsAffected[0] > 0;
+        }
+        await tx.commit();
+        res.json({ ok: true, trackings: segs.length, combustibleBorrado: combBorrado });
+    } catch (err) {
+        try { await tx.rollback(); } catch (_) {}
+        res.status(500).json({ ok: false, error: err.message });
+    }
+};
+
 /* =========================================================
    ARTÍCULOS QUE NO LLEGARON (pérdida)
    ========================================================= */
@@ -565,6 +600,7 @@ const guardarCombustibleOrden = async (req, res) => {
 };
 
 module.exports = {
+    eliminarOrden,
     guardarCombustibleOrden,
     getNoLlego,
     marcarNoLlego,

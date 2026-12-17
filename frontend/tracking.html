@@ -112,6 +112,7 @@
         #card-detalle-orden.panel > .card { box-shadow:0 20px 60px rgba(0,0,0,.6); }
         .acc-det { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
         .acc-det label { display:flex; align-items:center; gap:6px; font-size:12px; color:var(--color-text-secondary); cursor:pointer; }
+        .barra-sel[hidden] { display:none; }
         .barra-sel { display:flex; align-items:center; gap:10px; padding:10px 16px; border-bottom:1px solid var(--color-border-primary); background:#0b1424; font-size:12.5px; }
         .cb-quien { display:block; font-size:10.5px; color:var(--color-text-secondary); margin-top:2px; }
         .rent-pos { color:#4ade80; font-weight:700; } .rent-neg { color:#f87171; font-weight:700; } .rent-na { color:#6b7280; font-size:11px; }
@@ -1880,6 +1881,23 @@ document.getElementById('co-fecha-inicio').value = unMesAtras.toISOString().subs
         finally{ btn.disabled = false; }
     }
 
+    // Eliminar una orden (por ejemplo, si se creó dos veces)
+    async function eliminarOrden(id){
+        const o = (window._ordenesVistas || []).find(x => x.IdOrden === id); if(!o) return;
+        const n = Number(o.TotalSeguimientos || 0);
+        const gemela = (window._ordenesVistas || []).some(x => x.IdOrden !== id && x.NumeroOrden === o.NumeroOrden);
+        const msg = `¿Eliminar la orden ${o.NumeroOrden || id} del ${fmtFecha(o.Fecha)} (L ${Number(o.CantidadPagada || 0).toFixed(2)})?\n\n` +
+            (n ? `Tiene ${n} tracking(s): vuelven a la pestaña "Orden de pago" sin orden y sus artículos quedan sin envío real.` : 'No tiene trackings.') +
+            (gemela ? '\n\nHay otra orden con el mismo número: esa no se toca.' : '') + '\n\nNo se puede deshacer.';
+        if(!confirm(msg)) return;
+        try{
+            const r = await fetch(`${API}/ordenes-entrega/${id}`, { method:'DELETE' }).then(x => x.json());
+            if(!r.ok) throw new Error(r.error || 'Error');
+            selOrdenes.delete(id);
+            renderOrdenes((window._ordenesVistas || []).filter(x => x.IdOrden !== id));
+            showToast('Orden eliminada' + (r.trackings ? ` · ${r.trackings} tracking(s) volvieron a Orden de pago` : ''));
+        }catch(err){ showToast('No se pudo eliminar: ' + err.message, true); }
+    }
     var selOrdenes = new Set();
     function selTodasOrdenes(on){ (window._ordenesVistas || []).forEach(o => on ? selOrdenes.add(o.IdOrden) : selOrdenes.delete(o.IdOrden)); renderOrdenes(window._ordenesVistas || []); }
     function selOrden(id, on){ on ? selOrdenes.add(id) : selOrdenes.delete(id); pintarBarraSel(); }
@@ -1910,6 +1928,7 @@ document.getElementById('co-fecha-inicio').value = unMesAtras.toISOString().subs
                         Ver detalle
                     </button>
                     <button class="btn-ghost btn-sm" onclick="abrirEdicionOrden(${o.IdOrden})">Editar</button>
+                    ${esAdminT() ? `<button class="btn-ghost btn-sm" style="color:#f87171" title="Eliminar orden" onclick="eliminarOrden(${o.IdOrden})">Eliminar</button>` : ''}
                 </td>
                 <td style="font-weight:600;">${o.NumeroOrden ?? '-'}</td>
                 <td>${fmtFecha(o.Fecha)}</td>

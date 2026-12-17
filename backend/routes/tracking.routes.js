@@ -1,8 +1,10 @@
 const express = require('express');
 const router = express.Router();
+const { soloAdmin } = require('../middleware/auth.middleware');
 const {
     getTrackingsOrden,
     editarOrden,
+    eliminarOrden,
     getDetalleArticulo,
     getNoLlego,
     guardarCombustibleOrden,
@@ -53,6 +55,7 @@ router.get('/ordenes', getOrdenes);
 router.get('/ordenes/:idOrden/detalle', getDetalleOrden);
 router.get('/ordenes/:idOrden/trackings', getTrackingsOrden);
 router.put('/ordenes-entrega/:idOrden', editarOrden);
+router.delete('/ordenes-entrega/:idOrden', soloAdmin, eliminarOrden);
 router.put('/entregado', marcarEntregado);
 
 module.exports = router;
