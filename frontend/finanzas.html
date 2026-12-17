@@ -860,9 +860,6 @@
             <div class="kpi"><div class="kpi-tit">Dividendos</div><div class="kpi-val">${L0(T.div)}</div><div class="kpi-pie">A los socios según su aporte</div></div>
             <div class="kpi"><div class="kpi-tit">Puntos y combustible</div><div class="kpi-val">${L0(T.pts + T.comb)}</div><div class="kpi-pie">Puntos ${L0(T.pts)} · combustible ${L0(T.comb)}</div></div>
         </div>
-        ${pend.length ? `<div class="nota"><b>${pl(pend.length, 'artículo con precio todavía no entra', 'artículos con precio todavía no entran')}</b> al reparto porque su envío aún no tiene orden de entrega pagada (venta ${L(pend.reduce((a, l) => a + l.Venta, 0))}).</div>` : ''}
-        ${(() => { const a = document.getElementById('desde').value.slice(0, 4), b = (document.getElementById('hasta').value || hoy()).slice(0, 4); const sa = GAS.sinAsignar.filter(g => g.Fecha.slice(0, 4) >= a && g.Fecha.slice(0, 4) <= b); return `<div class="nota">Los otros gastos se reparten entre las ventas de su mismo año y de su tienda (TODOS = todas). Del año en curso cambian a medida que se vende más.${sa.length ? ` <b>${pl(sa.length, 'gasto no tiene', 'gastos no tienen')} ventas de su tienda en ese año</b> (${L(sa.reduce((x, g) => x + num(g.Monto), 0))}) y no se restaron.` : ''}</div>`; })()}
-        ${ptsNoRep > 0.004 || divSinSocio ? `<div class="nota">${ptsNoRep > 0.004 ? `Puntos sin repartir por falta de rentabilidad: <b>${L(ptsNoRep)}</b>. ` : ''}${divSinSocio ? `Dividendo sin socios registrados a esa fecha: <b>${L(divSinSocio)}</b>.` : ''}</div>` : ''}
         <div class="card">
             <div class="card-cab"><div><div class="card-tit">Cuánto gana cada persona</div><div class="card-sub">Lo que venía de antes + lo ganado en el período − lo pagado en el período = pendiente al ${fFecha(corte)}, que pasa al período siguiente</div></div><button class="btn" onclick="exportarReparto()">Exportar CSV</button></div>
             ${edPago ? formPago() : ''}
@@ -870,6 +867,7 @@
             ${repPersonas.map(x => `<tr><td><b style="color:#fff">${esc(x.nombre)}</b>${x.n ? `<div class="meta">${pl(x.n, 'artículo vendido', 'artículos vendidos')}</div>` : ''}</td>${td(x.com)}${td(x.div)}${td(x.pts)}${td(x.comb)}<td class="num ${clsU(x.tot)}" style="font-weight:800">${L(x.tot)}</td>${verAnt ? td(x.ant) : ''}${td(x.pagado)}<td class="num ${x.pendiente > 0.004 ? 'amb' : ''}" style="font-weight:700">${Math.abs(x.pendiente) < 0.005 ? '<span style="color:var(--mudo)">—</span>' : L(x.pendiente)}${corte < hoy() && Math.abs(x.pendHoy - x.pendiente) >= 0.5 ? `<div class="meta">hoy ${L(x.pendHoy)}</div>` : ''}</td><td>${x.id ? `<button class="btn mini" onclick="abrirPago(${x.id}, ${Math.max(0, x.pendHoy).toFixed(2)})">Pagar</button>` : ''}</td></tr>`).join('')}
             </tbody><tfoot><tr><td>Total</td><td class="num">${L(T.com)}</td><td class="num">${L(T.div)}</td><td class="num">${L(T.pts)}</td><td class="num">${L(T.comb)}</td><td class="num">${L(T.tot)}</td>${verAnt ? `<td class="num">${L(repPersonas.reduce((a, x) => a + x.ant, 0))}</td>` : ''}<td class="num">${L(T.pag)}</td><td class="num">${L(T.pen)}</td><td></td></tr></tfoot></table>` : '<div class="vacio">No hay artículos con precio y envío real en el período</div>'}</div>
         </div>
+        ${rentPorVendedor(filas)}
         <div class="grid2">
             <div class="card">
                 <div class="card-cab"><div><div class="card-tit">Participación de socios</div><div class="card-sub">Con lo aportado hasta el ${fFecha(hasta)}. Cada pedido usa la participación de su propia fecha.</div></div></div>
@@ -889,6 +887,29 @@
         pintarPagos();
         pintarRevision(filas, pend, ptsNoRep, divSinSocio);
         pintarDetalle();
+    }
+    // ── Rentabilidad por vendedor: lo que vendió cada uno, cuánto dejó y su comisión ──
+    function rentPorVendedor(filas) {
+        const m = new Map();
+        filas.forEach(f => {
+            const k = f.l.IdVendedor || 0, l = f.l;
+            const x = m.get(k) || { nombre: l.IdVendedor ? (l.Vendedor || 'Vendedor ' + k) : 'Sin vendedor asignado', n: 0, venta: 0, costo: 0, util: 0, com: 0, perd: 0 };
+            x.n++; x.venta += l.Venta; x.costo += l.Venta - f.util; x.util += f.util; x.com += f.com; if (f.util < 0) x.perd++;
+            m.set(k, x);
+        });
+        const lst = [...m.values()].sort((a, b) => b.util - a.util);
+        if (!lst.length) return '';
+        const T = lst.reduce((t, x) => { ['n', 'venta', 'costo', 'util', 'com', 'perd'].forEach(k => t[k] += x[k]); return t; }, { n: 0, venta: 0, costo: 0, util: 0, com: 0, perd: 0 });
+        const mg = x => x.venta ? x.util / x.venta : 0, maxM = Math.max(0.0001, ...lst.map(mg));
+        const barra = x => `<div style="height:5px;background:var(--borde);border-radius:3px;margin-top:5px;overflow:hidden"><div style="height:100%;width:${Math.max(0, mg(x) / maxM * 100)}%;background:${mg(x) < 0 ? '#f87171' : '#3b82f6'}"></div></div>`;
+        return `<div class="card">
+            <div class="card-cab"><div><div class="card-tit">Rentabilidad por vendedor</div><div class="card-sub">Artículos con orden de pago en el período. Costo = artículo + envío + combustible + puntos + gastos</div></div></div>
+            <div class="tabla-wrap"><table><thead><tr><th>Vendedor</th><th class="num">Artículos</th><th class="num">Venta</th><th class="num">Costo</th><th class="num">Utilidad</th><th class="num" style="min-width:130px">Margen</th><th class="num">Utilidad por artículo</th><th class="num">Con pérdida</th><th class="num">Comisión</th><th class="num">% de su utilidad</th></tr></thead><tbody>
+            ${lst.map(x => `<tr><td><b style="color:#fff">${esc(x.nombre)}</b></td><td class="num">${x.n}</td><td class="num">${L(x.venta)}</td><td class="num">${L(x.costo)}</td><td class="num ${clsU(x.util)}" style="font-weight:700">${L(x.util)}</td>
+                <td class="num ${mg(x) < 0 ? 'neg' : ''}" style="font-weight:700">${pc(mg(x))}${barra(x)}</td><td class="num">${L(x.n ? x.util / x.n : 0)}</td>
+                <td class="num">${x.perd ? `<span class="neg">${x.perd}</span>` : '—'}</td><td class="num">${L(x.com)}</td><td class="num">${x.util > 0 ? pc(x.com / x.util) : '—'}</td></tr>`).join('')}
+            </tbody><tfoot><tr><td>Total</td><td class="num">${T.n}</td><td class="num">${L(T.venta)}</td><td class="num">${L(T.costo)}</td><td class="num">${L(T.util)}</td><td class="num">${pc(mg(T))}</td><td class="num">${L(T.n ? T.util / T.n : 0)}</td><td class="num">${T.perd || '—'}</td><td class="num">${L(T.com)}</td><td class="num">${T.util > 0 ? pc(T.com / T.util) : '—'}</td></tr></tfoot></table></div>
+        </div>`;
     }
     // ── Revisión: busca artículos que pueden hacer que el reparto no cuadre ──
     function pintarRevision(filas, pend, ptsNoRep, divSinSocio) {
