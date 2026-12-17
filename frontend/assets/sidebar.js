@@ -188,7 +188,7 @@
     const u = JSON.parse(localStorage.getItem('ms_usuario') || 'null');
     if (!u || !u.token) return;
     fetch('/api/usuarios/yo').then(r => r.ok ? r.json() : null).then(j => {
-      if (!j || !j.ok) return;
+      if (!j || !j.ok || !j.data || !j.data.IdVendedor) return;
       const d = j.data, antes = JSON.stringify([u.esAdmin, u.permisos, u.foto, u.perfil]);
       Object.assign(u, { esAdmin: !!d.esAdmin, permisos: d.permisos || {}, foto: d.Foto || null, perfil: d.Perfil || null, meta: { ventas: d.MetaVentas, articulos: d.MetaArticulos, ventasMes: d.VentasMes, articulosMes: d.ArticulosMes } });
       localStorage.setItem('ms_usuario', JSON.stringify(u));

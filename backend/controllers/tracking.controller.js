@@ -327,10 +327,12 @@ const getOrdenes = async (req, res) => {
             .query(`SELECT OE.IdOrden, OE.NumeroOrden, OE.Fecha, OE.CantidadPagada, OE.Peso, OE.IdMetodoPago, OE.IdCuenta,
                            CB.Banco, CB.NombreCuenta, MP.Metodo, COUNT(EC.IdEntradaCasillero) AS TotalSeguimientos,
                            OE.IdCombustible, MAX(CO.CantidadPagar) AS Combustible, MAX(CO.IdVendedor) AS IdVendCombustible,
+                           MAX(LTRIM(RTRIM(CONCAT(VC.Nombres, ' ', VC.Apellidos)))) AS VendCombustible,
                            MAX(CO.Observaciones) AS ObsCombustible, CAST(MAX(CAST(ISNULL(CO.EstaCancelado, 0) AS int)) AS bit) AS CombustiblePagado,
                            (SELECT COUNT(*) FROM C_OrdenesEntrega O2 WHERE O2.IdCombustible = OE.IdCombustible) AS OrdenesCombustible
                     FROM C_OrdenesEntrega OE
                     LEFT JOIN C_Combustible CO ON CO.IdCombustible = OE.IdCombustible
+                    LEFT JOIN A_Vendedores VC ON VC.IdVendedor = CO.IdVendedor
                     LEFT JOIN A_CuentaBanco CB ON CB.IdCuentaBanco = OE.IdCuenta
                     LEFT JOIN A_MetodosPagos MP ON MP.IdMetodoPago = OE.IdMetodoPago
                     LEFT JOIN C_EntradasCasillero EC ON EC.IdOrden = OE.IdOrden
@@ -355,7 +357,9 @@ const getDetalleOrden = async (req, res) => {
             .query(`SELECT DP.IdDetallePedido, CT.NombreCliente, CT.NombreArticulo, DP.CodigoArticulo, CT.TallaColor,
                            LEFT(CT.DescripcionArticulo, 80) AS DescripcionCorta, CT.CantidadArticulos, V.CodigoVendedor,
                            S.Seguimiento, E.NombreEmpresa AS Tienda, ISNULL(DP.EstaEntregado, 0) AS EstaEntregado,
-                           ISNULL(DP.PeroCobradoReal, 0) AS PesoEnvioG, ISNULL(DP.ValorCobradoReal, 0) AS ValorEnvio
+                           ISNULL(DP.PeroCobradoReal, 0) AS PesoEnvioG, ISNULL(DP.ValorCobradoReal, 0) AS ValorEnvio,
+                           ISNULL(DP.ValorCobroCliente, 0) AS Venta, ISNULL(DP.TotalCompraLempiras, 0) AS CostoL, ISNULL(DP.TotalCompra, 0) AS CostoUSD,
+                           P.TasaCambio, DP.Fotografia, ISNULL(DP.PesoTotal, 0) AS PesoTotal
                     FROM C_EntradasCasillero EC
                     INNER JOIN C_Seguimientos S ON S.IdSeguimiento = EC.IdSeguimiento
                     INNER JOIN C_DetallePedido DP ON DP.IdSeguimiento = EC.IdSeguimiento

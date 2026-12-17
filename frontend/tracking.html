@@ -106,6 +106,15 @@
         .check { width:16px; height:16px; accent-color:#3b82f6; cursor:pointer; }
 
         /* Modal */
+        /* Detalle de orden como ventana encima de la lista */
+        #card-detalle-orden.panel { position:fixed; inset:0; z-index:150; background:rgba(5,7,11,.88); overflow-y:auto; padding:24px 3vw 40px; }
+        #card-detalle-orden.panel > * { max-width:1700px; margin-left:auto; margin-right:auto; }
+        #card-detalle-orden.panel > .card { box-shadow:0 20px 60px rgba(0,0,0,.6); }
+        .acc-det { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+        .acc-det label { display:flex; align-items:center; gap:6px; font-size:12px; color:var(--color-text-secondary); cursor:pointer; }
+        .barra-sel { display:flex; align-items:center; gap:10px; padding:10px 16px; border-bottom:1px solid var(--color-border-primary); background:#0b1424; font-size:12.5px; }
+        .cb-quien { display:block; font-size:10.5px; color:var(--color-text-secondary); margin-top:2px; }
+        .rent-pos { color:#4ade80; font-weight:700; } .rent-neg { color:#f87171; font-weight:700; } .rent-na { color:#6b7280; font-size:11px; }
         .modal-overlay { display:none; position:fixed; inset:0; background:rgba(0,0,0,0.6); z-index:200; align-items:center; justify-content:center; }
         .modal-overlay.active { display:flex; }
         .modal { background:#0d1017; border:1px solid #1e2530; border-radius:10px; width:420px; max-width:92vw; max-height:88vh; overflow-y:auto; }
@@ -415,10 +424,16 @@
                     <div class="card-title"><span class="dot"></span>Órdenes encontradas</div>
                     <div id="co-resumen-header" style="font-size:12px; color:var(--color-text-secondary);"></div>
                 </div>
+                <div class="barra-sel" id="co-barra-sel" hidden>
+                    <span id="co-sel-txt"></span>
+                    <button class="btn-primary btn-sm" onclick="abrirCombustibleMasivo()">Asignar combustible</button>
+                    <button class="btn-ghost btn-sm" onclick="selOrdenes.clear(); renderOrdenes(window._ordenesVistas || [])">Quitar selección</button>
+                </div>
                 <div class="tbl-wrap">
                     <table class="tbl">
                         <thead>
                             <tr>
+                                <th style="width:28px"><input type="checkbox" class="check" id="co-sel-todas" title="Seleccionar todas" onchange="selTodasOrdenes(this.checked)"></th>
                                 <th class="col-n">N°</th>
                                 <th></th>
                                 <th>N° Orden</th>
@@ -432,7 +447,7 @@
                             </tr>
                         </thead>
                         <tbody id="tbody-ordenes">
-                            <tr class="fila-vacia"><td colspan="9">Busca un rango de fechas para ver órdenes.</td></tr>
+                            <tr class="fila-vacia"><td colspan="11">Busca un rango de fechas para ver órdenes.</td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -445,7 +460,13 @@
                         <div>
                             <div class="card-title"><span class="dot"></span>Artículos de la orden <span id="co-titulo-orden" style="color:var(--teal-light);"></span></div>
                         </div>
-                        <button class="btn-ghost" onclick="cerrarDetalleOrden()">✕ Cerrar detalle</button>
+                        <div class="acc-det">
+                            <span id="co-det-resumen" style="font-size:12px;color:var(--color-text-secondary);"></span>
+                            <button class="btn-primary btn-sm" id="co-entregar-todo" onclick="entregarTodo()">Entregar todo</button>
+                            <label id="co-rent-w"><input type="checkbox" class="check" id="co-rent" checked> Con rentabilidad</label>
+                            <button class="btn-ghost btn-sm" id="co-img" onclick="copiarImagenDetalle()">Copiar imagen</button>
+                            <button class="btn-ghost btn-sm" onclick="cerrarDetalleOrden()">Cerrar</button>
+                        </div>
                     </div>
 
                     <!-- Filtro rápido -->
@@ -468,6 +489,7 @@
                                     <th>Cant.</th>
                                     <th style="text-align:right">Peso (lb)</th>
                                     <th style="text-align:right">Envío</th>
+                                    <th class="col-rent" style="text-align:right">Rentab.</th>
                                     <th>Vendedor</th>
                                     <th>Seguimiento</th>
                                     <th>Tienda</th>
@@ -475,7 +497,7 @@
                                 </tr>
                             </thead>
                             <tbody id="tbody-detalle-orden">
-                                <tr class="fila-vacia"><td colspan="13">Cargando artículos...</td></tr>
+                                <tr class="fila-vacia"><td colspan="14">Cargando artículos...</td></tr>
                             </tbody>
                         </table>
                     </div>
@@ -1791,9 +1813,10 @@ document.getElementById('co-fecha-inicio').value = unMesAtras.toISOString().subs
 
     // Combustible / transporte de la orden (se marca como pagado en Finanzas)
     let cbOrden = null, cbVendedores = null;
+    var cbMasivo = null;   // órdenes seleccionadas cuando se asigna en bloque
     async function abrirCombustible(idOrden){
         const o = (window._ordenesVistas || []).find(x => x.IdOrden === idOrden); if(!o) return;
-        cbOrden = o;
+        cbOrden = o; cbMasivo = null;
         if(!cbVendedores){ try{ const d = await fetch('/api/vendedores').then(r => r.json()); cbVendedores = (d.ok && d.data) || []; }catch(e){ cbVendedores = []; } }
         const sel = document.getElementById('cb-vend');
         sel.innerHTML = '<option value="">Sin persona</option>' + cbVendedores.map(v => `<option value="${v.IdVendedor}">${[v.Nombres, v.Apellidos].filter(Boolean).join(' ') || v.Nombre || v.CodigoVendedor}</option>`).join('');
@@ -1807,33 +1830,80 @@ document.getElementById('co-fecha-inicio').value = unMesAtras.toISOString().subs
         abrirModal('modal-combustible');
         setTimeout(() => document.getElementById('cb-monto').focus(), 50);
     }
+    // Asignar el mismo combustible a varias órdenes (el monto es por día: las órdenes del mismo día lo comparten)
+    async function abrirCombustibleMasivo(){
+        const sel = (window._ordenesVistas || []).filter(o => selOrdenes.has(o.IdOrden)); if(!sel.length) return;
+        if(!cbVendedores){ try{ const d = await fetch('/api/vendedores').then(r => r.json()); cbVendedores = (d.ok && d.data) || []; }catch(e){ cbVendedores = []; } }
+        cbMasivo = sel; cbOrden = null;
+        const selV = document.getElementById('cb-vend');
+        selV.innerHTML = '<option value="">Sin persona</option>' + cbVendedores.map(v => `<option value="${v.IdVendedor}">${[v.Nombres, v.Apellidos].filter(Boolean).join(' ') || v.Nombre || v.CodigoVendedor}</option>`).join('');
+        const vs = [...new Set(sel.map(o => o.IdVendCombustible).filter(Boolean))]; selV.value = vs.length === 1 ? vs[0] : '';
+        document.getElementById('cb-monto').value = '50';
+        document.getElementById('cb-obs').value = '';
+        const dias = new Set(sel.map(o => String(o.Fecha).slice(0, 10))).size, pag = sel.filter(o => o.CombustiblePagado).length;
+        document.getElementById('cb-info').innerHTML = `Se asigna a <b>${sel.length} ${sel.length === 1 ? 'orden' : 'órdenes'}</b> de <b>${dias} ${dias === 1 ? 'día' : 'días'}</b>. ` +
+            `El monto es <b>por día</b>: si dos órdenes son del mismo día, lo comparten.` + (pag ? ` <b>${pag}</b> ya ${pag === 1 ? 'está marcada' : 'están marcadas'} como pagada${pag === 1 ? '' : 's'} en Finanzas; se les cambia el monto igual.` : '');
+        abrirModal('modal-combustible');
+        setTimeout(() => document.getElementById('cb-monto').focus(), 50);
+    }
     async function guardarCombustible(){
         const m = parseFloat(document.getElementById('cb-monto').value);
         if(!(m >= 0)){ showToast('Poné el monto', true); return; }
         const btn = document.getElementById('cb-ok'); btn.disabled = true;
+        if(cbMasivo){
+            const idV = document.getElementById('cb-vend').value, obs = document.getElementById('cb-obs').value;
+            const nomV = idV ? document.getElementById('cb-vend').selectedOptions[0].textContent : null;
+            let ok = 0, mal = 0; const hechos = new Set();
+            for(const o of cbMasivo){
+                btn.textContent = `Guardando ${ok + mal + 1} de ${cbMasivo.length}…`;
+                try{
+                    const r = await fetch(`${API}/ordenes/${o.IdOrden}/combustible`, { method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ monto: m, idVendedor: idV, observaciones: obs }) }).then(x => x.json());
+                    if(!r.ok) throw new Error(r.error);
+                    ok++; hechos.add(r.idCombustible);
+                    o.IdCombustible = r.idCombustible;
+                }catch(e){ mal++; }
+            }
+            (window._ordenesVistas || []).forEach(x => { if(hechos.has(x.IdCombustible)){ x.Combustible = m; x.IdVendCombustible = +idV || null; x.VendCombustible = nomV; x.ObsCombustible = obs; } });
+            btn.disabled = false; btn.textContent = 'Guardar';
+            selOrdenes.clear(); renderOrdenes(window._ordenesVistas); cerrarModal('modal-combustible');
+            showToast(mal ? `Se guardaron ${ok}; ${mal} no se pudieron guardar` : `Combustible asignado a ${ok} ${ok === 1 ? 'orden' : 'órdenes'}`, !!mal);
+            return;
+        }
         try{
             const r = await fetch(`${API}/ordenes/${cbOrden.IdOrden}/combustible`, { method:'PUT', headers:{'Content-Type':'application/json'},
                 body: JSON.stringify({ monto: m, idVendedor: document.getElementById('cb-vend').value, observaciones: document.getElementById('cb-obs').value }) }).then(x => x.json());
             if(!r.ok) throw new Error(r.error || 'Error');
-            (window._ordenesVistas || []).forEach(x => { if(x.IdCombustible === cbOrden.IdCombustible || x.IdOrden === cbOrden.IdOrden){ x.IdCombustible = r.idCombustible; x.Combustible = m; x.IdVendCombustible = +document.getElementById('cb-vend').value || null; x.ObsCombustible = document.getElementById('cb-obs').value; } });
+            (window._ordenesVistas || []).forEach(x => { if(x.IdCombustible === cbOrden.IdCombustible || x.IdOrden === cbOrden.IdOrden){ x.IdCombustible = r.idCombustible; x.Combustible = m; x.IdVendCombustible = +document.getElementById('cb-vend').value || null; x.VendCombustible = document.getElementById('cb-vend').value ? document.getElementById('cb-vend').selectedOptions[0].textContent : null; x.ObsCombustible = document.getElementById('cb-obs').value; } });
             renderOrdenes(window._ordenesVistas);
             cerrarModal('modal-combustible'); showToast('Combustible guardado');
         }catch(err){ showToast('No se pudo guardar: ' + err.message, true); }
         finally{ btn.disabled = false; }
     }
 
+    var selOrdenes = new Set();
+    function selTodasOrdenes(on){ (window._ordenesVistas || []).forEach(o => on ? selOrdenes.add(o.IdOrden) : selOrdenes.delete(o.IdOrden)); renderOrdenes(window._ordenesVistas || []); }
+    function selOrden(id, on){ on ? selOrdenes.add(id) : selOrdenes.delete(id); pintarBarraSel(); }
+    function pintarBarraSel(){
+        const l = window._ordenesVistas || [], n = l.filter(o => selOrdenes.has(o.IdOrden)).length;
+        document.getElementById('co-barra-sel').hidden = !n;
+        document.getElementById('co-sel-txt').innerHTML = `<b>${n}</b> ${n === 1 ? 'orden seleccionada' : 'órdenes seleccionadas'}` + (n ? ` · ${l.filter(o => selOrdenes.has(o.IdOrden) && !(Number(o.Combustible) > 0)).length} sin combustible` : '');
+        const t = document.getElementById('co-sel-todas'); t.checked = n && n === l.length; t.indeterminate = n > 0 && n < l.length;
+    }
+    const nomCorto = n => { const p = String(n || '').trim().split(/\s+/); return p.length > 2 ? p[0] + ' ' + p[p.length - 2] : p.join(' '); };
     function renderOrdenes(lista){
         window._ordenesVistas = lista;
         const tbody = document.getElementById('tbody-ordenes');
         document.getElementById('co-resumen-header').textContent = `${lista.length} orden(es) encontrada(s)`;
+        pintarBarraSel();
 
         if(!lista.length){
-            tbody.innerHTML = `<tr class="fila-vacia"><td colspan="10">No hay órdenes en ese rango de fechas.</td></tr>`;
+            tbody.innerHTML = `<tr class="fila-vacia"><td colspan="11">No hay órdenes en ese rango de fechas.</td></tr>`;
             return;
         }
 
         tbody.innerHTML = lista.map((o, i) => `
             <tr>
+                <td><input type="checkbox" class="check" ${selOrdenes.has(o.IdOrden) ? 'checked' : ''} onchange="selOrden(${o.IdOrden}, this.checked)"></td>
                 <td class="col-n">${i + 1}</td>
                 <td>
                     <button class="btn-primary btn-sm" onclick="verDetalleOrden(${o.IdOrden}, '${(o.NumeroOrden||'').replace(/'/g,"\\'")}')">
@@ -1849,7 +1919,7 @@ document.getElementById('co-fecha-inicio').value = unMesAtras.toISOString().subs
                 <td style="color:var(--teal-light); font-weight:700;">L ${Number(o.CantidadPagada || 0).toLocaleString('es-HN', {minimumFractionDigits:2, maximumFractionDigits:2})}</td>
                 <td><span class="badge b-blue">${o.TotalSeguimientos ?? 0}</span></td>
                 <td>${Number(o.Combustible) > 0
-                    ? `<button class="btn-ghost btn-sm" onclick="abrirCombustible(${o.IdOrden})" title="${o.CombustiblePagado ? 'Pagado' : 'Pendiente de pago'}">L ${Number(o.Combustible).toLocaleString('es-HN', {minimumFractionDigits:2, maximumFractionDigits:2})}${o.CombustiblePagado ? ' · pagado' : ''}</button>`
+                    ? `<button class="btn-ghost btn-sm" onclick="abrirCombustible(${o.IdOrden})" title="${o.CombustiblePagado ? 'Pagado' : 'Pendiente de pago'}">L ${Number(o.Combustible).toLocaleString('es-HN', {minimumFractionDigits:2, maximumFractionDigits:2})}${o.CombustiblePagado ? ' · pagado' : ''}</button><span class="cb-quien">${o.VendCombustible ? nomCorto(o.VendCombustible) : 'Sin persona'}</span>`
                     : `<button class="btn-ghost btn-sm" onclick="abrirCombustible(${o.IdOrden})">+ Agregar</button>`}</td>
             </tr>
         `).join('');
@@ -1857,15 +1927,15 @@ document.getElementById('co-fecha-inicio').value = unMesAtras.toISOString().subs
 
     async function verDetalleOrden(idOrden, numeroOrden){
         document.getElementById('co-titulo-orden').textContent = `#${numeroOrden}`;
-        document.getElementById('card-detalle-orden').style.display = 'block';
+        ordenDetalle = (window._ordenesVistas || []).find(o => o.IdOrden === idOrden) || { IdOrden: idOrden, NumeroOrden: numeroOrden };
+        const panel = document.getElementById('card-detalle-orden');
+        panel.style.display = 'block'; panel.classList.add('panel'); panel.scrollTop = 0; document.body.style.overflow = 'hidden';
 
         const tbody = document.getElementById('tbody-detalle-orden');
-        tbody.innerHTML = `<tr class="fila-vacia"><td colspan="13">Cargando artículos...</td></tr>`;
+        tbody.innerHTML = `<tr class="fila-vacia"><td colspan="14">Cargando artículos...</td></tr>`;
         document.getElementById('tbody-resumen-vendedor').innerHTML = '';
         document.getElementById('tbody-resumen-seguimiento').innerHTML = '';
 
-        // Scroll suave al detalle
-        document.getElementById('card-detalle-orden').scrollIntoView({ behavior: 'smooth', block: 'start' });
 
         try{
             const res = await fetch(`${API}/ordenes/${idOrden}/detalle`);
@@ -1875,7 +1945,7 @@ document.getElementById('co-fecha-inicio').value = unMesAtras.toISOString().subs
             document.getElementById('filtro-detalle-orden').value = '';
             renderDetalleOrden(detalleOrdenActual);
         }catch(err){
-            tbody.innerHTML = `<tr class="fila-vacia"><td colspan="13">Error: ${err.message}</td></tr>`;
+            tbody.innerHTML = `<tr class="fila-vacia"><td colspan="14">Error: ${err.message}</td></tr>`;
         }
     }
 
@@ -1907,6 +1977,7 @@ document.getElementById('co-fecha-inicio').value = unMesAtras.toISOString().subs
                 <td style="text-align:center;">${a.CantidadArticulos ?? 1}</td>
                 <td style="text-align:right;">${(Number(a.PesoEnvioG || 0) / 453.592).toFixed(2)}</td>
                 <td style="text-align:right;font-weight:700;">${Number(a.ValorEnvio || 0) ? fmtL(a.ValorEnvio) : '-'}</td>
+                <td class="col-rent" style="text-align:right;${esAdminT() ? '' : 'display:none'}">${rentTxt(a)}</td>
                 <td>${a.CodigoVendedor ?? '-'}</td>
                 <td style="font-size:11px;color:var(--color-text-secondary);">${a.Seguimiento ?? '-'}</td>
                 <td>${a.Tienda ?? '-'}</td>
@@ -1922,9 +1993,16 @@ document.getElementById('co-fecha-inicio').value = unMesAtras.toISOString().subs
 
     function renderDetalleOrden(lista, actualizarResumenes = true){
         const tbody = document.getElementById('tbody-detalle-orden');
+        detalleVisible = lista;
+        const adm = esAdminT();
+        document.querySelectorAll('.col-rent').forEach(e => e.style.display = adm ? '' : 'none');
+        document.getElementById('co-rent-w').style.display = adm ? '' : 'none';
+        const pend = lista.filter(a => a.EstaEntregado != 1).length;
+        const be = document.getElementById('co-entregar-todo'); be.textContent = pend ? `Entregar todo (${pend})` : 'Todo entregado'; be.disabled = !pend;
+        document.getElementById('co-det-resumen').textContent = lista.length ? `${lista.length} ${lista.length === 1 ? 'artículo' : 'artículos'}` : '';
 
         if(!lista.length){
-            tbody.innerHTML = `<tr class="fila-vacia"><td colspan="13">Esta orden no tiene artículos registrados.</td></tr>`;
+            tbody.innerHTML = `<tr class="fila-vacia"><td colspan="14">Esta orden no tiene artículos registrados.</td></tr>`;
             return;
         }
 
@@ -1932,7 +2010,8 @@ document.getElementById('co-fecha-inicio').value = unMesAtras.toISOString().subs
         tbody.innerHTML = lista.map((a, i) => renderFilaDetalle(a, i)).join('') +
             `<tr style="border-top:1px solid var(--color-border-primary);font-weight:700;"><td colspan="6" style="text-align:right;">Total envío</td>
                 <td style="text-align:center;">${lista.reduce((t, a) => t + (a.CantidadArticulos || 1), 0)}</td>
-                <td style="text-align:right;">${(totG / 453.592).toFixed(2)}</td><td style="text-align:right;color:var(--teal-light);">${fmtL(totEnv)}</td><td colspan="4"></td></tr>`;
+                <td style="text-align:right;">${(totG / 453.592).toFixed(2)}</td><td style="text-align:right;color:var(--teal-light);">${fmtL(totEnv)}</td>
+                <td class="col-rent" style="text-align:right;${esAdminT() ? '' : 'display:none'}">${(() => { const rs = lista.map(rentDe).filter(r => r.m != null), u = rs.reduce((t, r) => t + r.util, 0), v = rs.reduce((t, r) => t + r.venta, 0); return v ? `<span class="${u < 0 ? 'rent-neg' : 'rent-pos'}">${(u / v * 100).toFixed(1)}%</span><div style="font-size:10.5px;color:var(--color-text-secondary)">${fmtL(u)}</div>` : ''; })()}</td><td colspan="4"></td></tr>`;
 
         if(!actualizarResumenes) return;
 
@@ -2004,6 +2083,8 @@ document.getElementById('co-fecha-inicio').value = unMesAtras.toISOString().subs
                 const tdBtn = btn.closest('td');
                 if(tdBtn) tdBtn.innerHTML = `<span style="color:#4ade80;font-size:13px;font-weight:700;">✓ Entregado</span>`;
             }
+            const pend = detalleVisible.filter(a => a.EstaEntregado != 1).length, be = document.getElementById('co-entregar-todo');
+            be.textContent = pend ? `Entregar todo (${pend})` : 'Todo entregado'; be.disabled = !pend;
         }catch(err){
             btn.textContent = 'Entregar';
             btn.disabled = false;
@@ -2012,8 +2093,119 @@ document.getElementById('co-fecha-inicio').value = unMesAtras.toISOString().subs
     }
 
     function cerrarDetalleOrden(){
-        document.getElementById('card-detalle-orden').style.display = 'none';
-        detalleOrdenActual = [];
+        const p = document.getElementById('card-detalle-orden');
+        p.style.display = 'none'; p.classList.remove('panel'); document.body.style.overflow = '';
+        detalleOrdenActual = []; detalleVisible = []; ordenDetalle = null;
+    }
+    // clic fuera del contenido o Esc: cerrar la ventana del detalle
+    document.getElementById('card-detalle-orden').addEventListener('click', e => { if(e.target.id === 'card-detalle-orden') cerrarDetalleOrden(); });
+    document.addEventListener('keydown', e => { if(e.key === 'Escape' && ordenDetalle && !document.querySelector('.modal-overlay.active')) cerrarDetalleOrden(); });
+
+    // ── Rentabilidad por artículo: venta − costo de la app − envío − su parte del combustible (por peso) ──
+    var ordenDetalle = null, detalleVisible = [];
+    const esAdminT = () => { try{ return !!JSON.parse(localStorage.getItem('ms_usuario') || '{}').esAdmin; }catch(e){ return false; } };
+    function rentDe(a){
+        const venta = Number(a.Venta || 0);
+        const costo = Number(a.CostoL) > 0 ? Number(a.CostoL) : Number(a.CostoUSD || 0) * (Number(a.TasaCambio) > 0 ? Number(a.TasaCambio) : 27);
+        const gTot = detalleOrdenActual.reduce((t, x) => t + Number(x.PesoEnvioG || 0), 0);
+        const comb = ordenDetalle && Number(ordenDetalle.Combustible) > 0 && gTot ? Number(ordenDetalle.Combustible) / Math.max(1, Number(ordenDetalle.OrdenesCombustible || 1)) * Number(a.PesoEnvioG || 0) / gTot : 0;
+        const util = venta - costo - Number(a.ValorEnvio || 0) - comb;
+        return { venta, costo, comb, util, m: venta > 0 ? util / venta : null, sinTasa: !(Number(a.TasaCambio) > 0) };
+    }
+    const rentTxt = a => { const r = rentDe(a); return r.m == null ? '<span class="rent-na">sin precio</span>' : `<span class="${r.util < 0 ? 'rent-neg' : 'rent-pos'}" title="Utilidad ${fmtL(r.util)}${r.sinTasa ? ' (tasa 27 estimada)' : ''}">${(r.m * 100).toFixed(0)}%</span><div style="font-size:10.5px;color:var(--color-text-secondary)">${fmtL(r.util)}</div>`; };
+
+    // ── Entregar todo lo que se ve en el detalle ──
+    async function entregarTodo(){
+        const pend = detalleVisible.filter(a => a.EstaEntregado != 1);
+        if(!pend.length){ showToast('Todo ya está entregado'); return; }
+        if(!confirm(`¿Marcar como entregados ${pend.length} ${pend.length === 1 ? 'artículo' : 'artículos'}?`)) return;
+        const btn = document.getElementById('co-entregar-todo'); btn.disabled = true;
+        let ok = 0, mal = 0;
+        for(const a of pend){
+            btn.textContent = `Entregando ${ok + mal + 1} de ${pend.length}…`;
+            try{
+                const d = await fetch(`${API}/entregado`, { method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ IdDetallePedido: a.IdDetallePedido, EstaEntregado: 1 }) }).then(x => x.json());
+                if(!d.ok) throw new Error(d.error); a.EstaEntregado = 1; ok++;
+            }catch(e){ mal++; }
+        }
+        btn.disabled = false;
+        renderDetalleOrden(detalleVisible, false);
+        showToast(mal ? `Se entregaron ${ok}; ${mal} dieron error` : `${ok} ${ok === 1 ? 'artículo entregado' : 'artículos entregados'}`, !!mal);
+    }
+
+    // ── Imagen de lo que viene en la orden (con rentabilidad opcional) ──
+    async function copiarImagenDetalle(){
+        const lista = detalleVisible.length ? detalleVisible : detalleOrdenActual;
+        if(!lista.length){ showToast('La orden no tiene artículos', true); return; }
+        const conRent = esAdminT() && document.getElementById('co-rent').checked;
+        const btn = document.getElementById('co-img'); btn.disabled = true; btn.textContent = 'Generando…';
+        try{
+            const F = "'Segoe UI', Arial, sans-serif", ROSA = '#E8327A', NAR = '#EF7A30', TINTA = '#1f2937', GRIS = '#6b7280', LINEA = '#e5e7eb', VERDE = '#15803d', ROJO = '#dc2626';
+            const W = 1280, M = 44, IN = W - 2 * M, FA = 72, FS = 56, CAB = 150, BLO = 104, THEAD = 40, TOT = 110, PIE = 60;
+            const H = CAB + BLO + THEAD + lista.length * FA + TOT + PIE;
+            const c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d');
+            x.fillStyle = '#fff'; x.fillRect(0, 0, W, H); x.textBaseline = 'top';
+            const g = x.createLinearGradient(0, 0, W, 0); g.addColorStop(0, ROSA); g.addColorStop(1, NAR); x.fillStyle = g; x.fillRect(0, 0, W, 8);
+            const [marca, logo] = await Promise.all([imgLocal('/assets/shopaholic-logo.png'), imgLocal('/assets/Recurso 3.png')]);
+            await Promise.all(lista.map(async a => { if(a._img === undefined) a._img = await imgLocal(a.Fotografia); }));
+            const o = ordenDetalle || {};
+            let y = 30;
+            if(marca){ const lh = 70; x.drawImage(marca, M, y, marca.width * lh / marca.height, lh); }
+            x.textAlign = 'right'; x.fillStyle = ROSA; x.font = `700 26px ${F}`; x.fillText(conRent ? 'ORDEN Y RENTABILIDAD' : 'LO QUE VIENE EN LA ORDEN', W - M, y + 2);
+            x.fillStyle = TINTA; x.font = `600 18px ${F}`; x.fillText('Orden ' + (o.NumeroOrden || o.IdOrden || ''), W - M, y + 38);
+            x.fillStyle = GRIS; x.font = `400 16px ${F}`; x.fillText(o.Fecha ? fmtFecha(o.Fecha) : '', W - M, y + 64); x.textAlign = 'left';
+            y = CAB - 20; x.fillStyle = ROSA; x.fillRect(M, y, IN, 3); y += 20;
+            const R = lista.map(rentDe), sum = f => R.reduce((t, r, i) => t + f(r, lista[i]), 0);
+            const nArt = lista.reduce((t, a) => t + (a.CantidadArticulos || 1), 0), env = sum((r, a) => Number(a.ValorEnvio || 0)), venta = sum(r => r.venta);
+            const conPrecio = R.filter(r => r.m != null), util = conPrecio.reduce((t, r) => t + r.util, 0), vCon = conPrecio.reduce((t, r) => t + r.venta, 0);
+            x.fillStyle = '#fdf2f7'; x.beginPath(); x.roundRect ? x.roundRect(M, y, IN, 70, 8) : x.rect(M, y, IN, 70); x.fill(); x.fillStyle = ROSA; x.fillRect(M, y, 5, 70);
+            const celdas = conRent ? [['ARTÍCULOS', String(nArt)], ['ENVÍO', fmtL(env)], ['VENTA', fmtL(venta)], ['UTILIDAD', fmtL(util)], ['MARGEN', vCon ? (util / vCon * 100).toFixed(1) + '%' : '—']]
+                                   : [['ARTÍCULOS', String(nArt)], ['TRACKINGS', String(new Set(lista.map(a => a.Seguimiento)).size)], ['PESO', (lista.reduce((t, a) => t + Number(a.PesoEnvioG || 0), 0) / 453.592).toFixed(2) + ' lb'], ['ENVÍO', fmtL(env)]];
+            celdas.forEach((k, i) => { const cx = M + 22 + i * (IN / celdas.length); x.fillStyle = ROSA; x.font = `700 13px ${F}`; x.fillText(k[0], cx, y + 12); x.fillStyle = k[0] === 'UTILIDAD' && util < 0 ? ROJO : TINTA; x.font = `700 23px ${F}`; x.fillText(k[1], cx, y + 32); });
+            y = CAB + BLO;
+            const X = conRent ? { n: M, foto: M + 34, art: M + 34 + FS + 14, cli: M + 470, vend: M + 680, env: M + 830, venta: M + 950, util: M + 1080, mar: W - M }
+                              : { n: M, foto: M + 34, art: M + 34 + FS + 14, cli: M + 620, vend: M + 900, env: W - M };
+            const corta = (t, w) => { t = String(t || ''); if(x.measureText(t).width <= w) return t; while(t && x.measureText(t + '…').width > w) t = t.slice(0, -1); return t + '…'; };
+            x.font = `700 13px ${F}`; x.fillStyle = TINTA;
+            x.fillText('#', X.n + 6, y + 12); x.fillText('ARTÍCULO / TALLA', X.art, y + 12); x.fillText('CLIENTE', X.cli, y + 12); x.fillText('VENDEDOR', X.vend, y + 12);
+            x.textAlign = 'right'; x.fillText('ENVÍO', X.env, y + 12); if(conRent){ x.fillText('VENTA', X.venta, y + 12); x.fillText('UTILIDAD', X.util, y + 12); x.fillText('MARGEN', X.mar, y + 12); } x.textAlign = 'left';
+            x.fillRect(M, y + THEAD - 3, IN, 2); y += THEAD;
+            const anchoArt = X.cli - X.art - 16;
+            lista.forEach((a, i) => {
+                const r = R[i], cy = y + FA / 2 - 9, fy = y + (FA - FS) / 2;
+                x.fillStyle = '#f3f4f6'; x.fillRect(X.foto, fy, FS, FS);
+                if(a._img){ const k = Math.max(FS / a._img.width, FS / a._img.height), iw = a._img.width * k, ih = a._img.height * k; x.save(); x.beginPath(); x.rect(X.foto, fy, FS, FS); x.clip(); x.drawImage(a._img, X.foto + (FS - iw) / 2, fy + (FS - ih) / 2, iw, ih); x.restore(); }
+                x.strokeStyle = LINEA; x.strokeRect(X.foto + .5, fy + .5, FS - 1, FS - 1);
+                x.fillStyle = GRIS; x.font = `700 14px ${F}`; x.fillText(String(i + 1), X.n + 6, cy);
+                x.fillStyle = TINTA; x.font = `600 15px ${F}`; x.fillText(corta(a.NombreArticulo || '-', anchoArt), X.art, cy - 9);
+                x.fillStyle = GRIS; x.font = `400 13px ${F}`; x.fillText(corta([a.TallaColor, (a.CantidadArticulos || 1) > 1 ? a.CantidadArticulos + ' unidades' : ''].filter(Boolean).join(' · '), anchoArt), X.art, cy + 11);
+                x.fillStyle = TINTA; x.font = `400 14px ${F}`; x.fillText(corta(a.NombreCliente || 'Sin cliente', X.vend - X.cli - 14), X.cli, cy + 1);
+                x.fillStyle = GRIS; x.font = `600 13px ${F}`; x.fillText(a.CodigoVendedor || '', X.vend, cy + 2);
+                x.textAlign = 'right'; x.fillStyle = TINTA; x.font = `400 14px ${F}`; x.fillText(Number(a.ValorEnvio || 0) ? fmtL(a.ValorEnvio) : '—', X.env, cy + 1);
+                if(conRent){
+                    x.fillText(r.venta ? fmtL(r.venta) : '—', X.venta, cy + 1);
+                    x.font = `700 14px ${F}`; x.fillStyle = r.m == null ? GRIS : r.util < 0 ? ROJO : VERDE;
+                    x.fillText(r.m == null ? 'sin precio' : fmtL(r.util), X.util, cy + 1); x.fillText(r.m == null ? '' : (r.m * 100).toFixed(0) + '%', X.mar, cy + 1);
+                }
+                x.textAlign = 'left'; y += FA; x.fillStyle = LINEA; x.fillRect(M, y - 1, IN, 1);
+            });
+            y += 18; const tw = conRent ? 520 : 420, tx = W - M - tw;
+            x.fillStyle = TINTA; x.fillRect(tx, y, tw, 2); x.fillRect(tx, y + 70, tw, 2);
+            x.font = `700 18px ${F}`; x.fillText(conRent ? 'UTILIDAD DE LA ORDEN' : 'ENVÍO DE LA ORDEN', tx + 6, y + 14);
+            x.font = `400 13px ${F}`; x.fillStyle = GRIS;
+            x.fillText(conRent ? `Venta ${fmtL(vCon)} − costo − envío − combustible${R.some(r => r.sinTasa && r.m != null) ? ' · tasa 27 donde falta' : ''}` : `${nArt} artículos`, tx + 6, y + 42);
+            x.textAlign = 'right'; x.font = `800 30px ${F}`; x.fillStyle = conRent ? (util < 0 ? ROJO : VERDE) : ROSA; x.fillText(fmtL(conRent ? util : env), W - M - 6, y + 18); x.textAlign = 'left';
+            x.fillStyle = '#f1f5f9'; x.fillRect(0, H - PIE, W, PIE); x.fillStyle = LINEA; x.fillRect(0, H - PIE, W, 1);
+            let px = M; if(logo){ const lh = 26, lw = logo.width * lh / logo.height; x.drawImage(logo, M, H - PIE / 2 - lh / 2, lw, lh); px += lw + 10; }
+            let u = {}; try{ u = JSON.parse(localStorage.getItem('ms_usuario') || '{}') || {}; }catch(e){}
+            x.textBaseline = 'middle'; x.font = `400 15px ${F}`; x.fillStyle = GRIS;
+            x.fillText(`Generado por ${(`${u.nombres || ''} ${u.apellidos || ''}`).trim() || 'MultiStore'} en MultiStore`, px, H - PIE / 2);
+            x.textAlign = 'right'; x.fillText(new Date().toLocaleString('es-HN', { day:'2-digit', month:'2-digit', year:'numeric', hour:'2-digit', minute:'2-digit' }), W - M, H - PIE / 2);
+            const blob = await new Promise(r => c.toBlob(r, 'image/png'));
+            try{ await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]); showToast('Imagen copiada. Pegala en WhatsApp con Ctrl + V'); }
+            catch(e){ const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `orden-${o.NumeroOrden || 'detalle'}.png`; a.click(); showToast('El navegador no dejó copiar; se descargó la imagen.'); }
+        }catch(err){ showToast('No se pudo generar la imagen: ' + err.message, true); }
+        finally{ btn.disabled = false; btn.textContent = 'Copiar imagen'; }
     }
 
     function calcularEntregaEstimada(){
