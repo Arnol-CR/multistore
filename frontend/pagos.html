@@ -162,6 +162,12 @@
         .ep-cuerpo label { display:flex; flex-direction:column; gap:5px; font-size:11px; color:var(--tenue); }
         .ep-pie { display:flex; gap:8px; padding:12px 18px; border-top:1px solid var(--borde); }
         @media (max-width:520px) { .ep-cuerpo { grid-template-columns:1fr; } }
+        .modo { display:flex; background:var(--panel2, #13181f); border:1px solid var(--borde, #1e2530); border-radius:8px; padding:3px; gap:2px; }
+        .modo button { background:none; border:none; color:var(--tenue, #9ca3af); font:inherit; font-size:12px; font-weight:600; padding:6px 12px; border-radius:6px; cursor:pointer; }
+        .modo button.on { background:#2563eb; color:#fff; }
+        .modo button.on[data-m="devolucion"] { background:#b45309; }
+        .tag-dev { display:inline-block; font-size:10px; font-weight:700; color:#fbbf24; border:1px solid rgba(251,191,36,.4); border-radius:999px; padding:0 6px; margin-left:6px; vertical-align:middle; }
+        .monto-dev { color:#fbbf24 !important; }
 </style>
 </head>
 <body>
@@ -185,7 +191,8 @@
 
             <!-- ═════ REGISTRAR PAGO ═════ -->
             <div class="card">
-                <div class="card-cab"><div><div class="card-tit">Registrar pago</div><div class="card-sub">Los campos marcados son obligatorios</div></div></div>
+                <div class="card-cab"><div><div class="card-tit" id="f-titulo">Registrar pago</div><div class="card-sub" id="f-sub">Los campos marcados son obligatorios</div></div>
+                    <div class="modo" id="modo"><button class="on" data-m="pago" onclick="cambiarModo('pago')">Pago</button><button data-m="devolucion" onclick="cambiarModo('devolucion')">Devolución</button></div></div>
                 <div class="cuerpo">
                     <div class="campo"><span>Cliente *</span>
                         <div class="dd">
@@ -201,13 +208,13 @@
                             <div class="rapidos" id="rapidos"></div>
                             <div class="nuevo-saldo" id="nuevo-saldo"></div>
                         </div>
-                        <div class="campo"><span>Fecha del pago *</span>
+                        <div class="campo"><span id="lbl-fecha">Fecha del pago *</span>
                             <input class="inp" id="f-fecha" type="date" onchange="actualizar()">
                         </div>
                     </div>
                     <div class="fila2">
                         <div class="campo"><span>Método *</span><select class="inp" id="f-metodo" onchange="actualizar()"><option value="">Elegí…</option></select></div>
-                        <div class="campo"><span>Cuenta destino *</span><select class="inp" id="f-cuenta" onchange="actualizar()"><option value="">Elegí…</option></select></div>
+                        <div class="campo"><span id="lbl-cuenta">Cuenta destino *</span><select class="inp" id="f-cuenta" onchange="actualizar()"><option value="">Elegí…</option></select></div>
                     </div>
                     <div class="campo"><span>N° de referencia</span>
                         <input class="inp" id="f-referencia" placeholder="Número de la transferencia o depósito" autocomplete="off" oninput="actualizar()">
@@ -358,6 +365,22 @@
     }
     function ponerMonto(v) { document.getElementById('f-monto').value = Number(v).toFixed(2); actualizar(); }
 
+    // ── Pago o devolución ──
+    // Devolución (tipo 5): le regresamos dinero al cliente (por ejemplo, pagó de más o se le canceló algo).
+    // Sale de la cuenta elegida y SUBE su saldo (baja su saldo a favor).
+    let modo = 'pago';
+    function cambiarModo(m) {
+        modo = m;
+        document.querySelectorAll('#modo button').forEach(b => b.classList.toggle('on', b.dataset.m === m));
+        const dev = m === 'devolucion';
+        document.getElementById('f-titulo').textContent = dev ? 'Registrar devolución' : 'Registrar pago';
+        document.getElementById('f-sub').textContent = dev ? 'Dinero que le regresamos al cliente. Sale de la cuenta y le sube el saldo.' : 'Los campos marcados son obligatorios';
+        document.getElementById('lbl-fecha').textContent = dev ? 'Fecha de la devolución *' : 'Fecha del pago *';
+        document.getElementById('lbl-cuenta').textContent = dev ? 'Cuenta de donde sale *' : 'Cuenta destino *';
+        document.getElementById('msg').className = 'msg';
+        actualizar();
+    }
+
     // ── Validación en vivo ──
     function actualizar() {
         const monto = num(document.getElementById('f-monto').value);
@@ -365,7 +388,7 @@
         const met = document.getElementById('f-metodo'), cue = document.getElementById('f-cuenta');
         const ns = document.getElementById('nuevo-saldo');
         if (cli && monto > 0) {
-            const nuevo = num(cli.SaldoCalculado) - monto;
+            const nuevo = num(cli.SaldoCalculado) + (modo === 'devolucion' ? monto : -monto);
             ns.innerHTML = nuevo < -0.5 ? `Queda <b style="color:var(--morado)">${L(-nuevo)}</b> a favor` : `Nuevo saldo: <b>${L(nuevo)}</b>`;
         } else ns.innerHTML = '';
         // referencia repetida
@@ -378,7 +401,9 @@
         const listo = cli && monto > 0 && met.value && cue.value && document.getElementById('f-fecha').value;
         const b = document.getElementById('btn-guardar');
         b.disabled = !listo;
-        b.textContent = listo ? `Registrar pago de ${L(monto)}` : 'Registrar pago';
+        const palabra = modo === 'devolucion' ? 'devolución' : 'pago';
+        b.textContent = listo ? `Registrar ${palabra} de ${L(monto)}` : `Registrar ${palabra}`;
+        b.style.background = modo === 'devolucion' ? '#b45309' : '';
         document.getElementById('resumen').innerHTML = listo
             ? `${esc(cli.NombreCompleto)} · ${esc(met.options[met.selectedIndex].text)} · ${esc(cue.options[cue.selectedIndex].text.split(' · ').slice(0, 2).join(' · '))}` : '';
     }
@@ -392,18 +417,23 @@
         const msg = document.getElementById('msg'); msg.className = 'msg';
         if (!cli || !(monto > 0) || !met.value || !cue.value || !fecha) return;
         if (fecha > hoyISO()) { msg.className = 'msg err'; msg.textContent = 'La fecha del pago no puede ser futura.'; return; }
-        const s = num(cli.SaldoCalculado);
-        if (s > 0.5 && monto > s + 0.5 && !confirm(`El pago (${L(monto)}) es mayor que el saldo (${L(s)}). Le quedarán ${L(monto - s)} a favor. ¿Registrar de todos modos?`)) return;
-        const mismo = pagos.find(p => norm(p.NombreCliente) === norm(cli.NombreCompleto) && Math.abs(num(p.Cantidad) - monto) < 0.01 && String(p.FechaPago).slice(0, 10) === fecha);
-        if (mismo && !confirm(`Ya hay un pago de ${L(monto)} de ${cli.NombreCompleto} con fecha ${fCorta(fecha)}. ¿Es otro pago distinto?`)) return;
+        const s = num(cli.SaldoCalculado), dev = modo === 'devolucion';
+        if (dev) {
+            const favor = -s;
+            if (favor < 0.5 && !confirm(`${cli.NombreCompleto} no tiene saldo a favor (su saldo es ${L(s)}). Si le devolvés ${L(monto)}, su deuda sube a ${L(s + monto)}. ¿Registrar de todos modos?`)) return;
+            if (favor >= 0.5 && monto > favor + 0.5 && !confirm(`La devolución (${L(monto)}) es mayor que su saldo a favor (${L(favor)}). Quedaría debiendo ${L(monto - favor)}. ¿Registrar de todos modos?`)) return;
+        }
+        if (!dev && s > 0.5 && monto > s + 0.5 && !confirm(`El pago (${L(monto)}) es mayor que el saldo (${L(s)}). Le quedarán ${L(monto - s)} a favor. ¿Registrar de todos modos?`)) return;
+        const mismo = pagos.find(p => norm(p.NombreCliente) === norm(cli.NombreCompleto) && Math.abs(Math.abs(num(p.Cantidad)) - monto) < 0.01 && String(p.FechaPago).slice(0, 10) === fecha);
+        if (mismo && !confirm(`Ya hay un ${mismo.IdTipoMovimiento === 5 ? 'devolución' : 'pago'} de ${L(monto)} de ${cli.NombreCompleto} con fecha ${fCorta(fecha)}. ¿Es otro pago distinto?`)) return;
         const b = document.getElementById('btn-guardar'); b.disabled = true; b.textContent = 'Registrando…';
         try {
             const d = await fetch('/api/pagos/registrar', { method:'POST', headers:{'Content-Type':'application/json'},
-                body: JSON.stringify({ fechaPago:fecha, idCliente:cli.IdCliente, cantidad:monto, idMetodoPago:parseInt(met.value), observaciones:obs, referencia:ref, idCuenta:parseInt(cue.value), idMovimiento:3 }) }).then(r => r.json());
+                body: JSON.stringify({ fechaPago:fecha, idCliente:cli.IdCliente, cantidad:monto, idMetodoPago:parseInt(met.value), observaciones:obs, referencia:ref, idCuenta:parseInt(cue.value), idMovimiento: dev ? 5 : 3 }) }).then(r => r.json());
             if (!d.ok) throw new Error(d.error || 'Error');
             guardarPref('metodo', met.value); guardarPref('cuenta', cue.value);
             const cuenta = cuentas.find(k => String(k.IdCuentaBanco) === cue.value) || {};
-            ultimo = { cliente:{ ...cli }, monto, fecha, ref, metodo:met.options[met.selectedIndex].text, cuenta, anterior:s, nuevo:s - monto };
+            ultimo = { cliente:{ ...cli }, monto, fecha, ref, metodo:met.options[met.selectedIndex].text, cuenta, anterior:s, nuevo: dev ? s + monto : s - monto, dev };
             mostrarExito();
             limpiar(true);
             cargarPagos();
@@ -414,10 +444,11 @@
     function mostrarExito() {
         const u = ultimo, wa = telWa(u.cliente.Telefeno);
         const el = document.getElementById('exito');
-        el.innerHTML = `<div class="exito-tit">${ico('check')}Pago registrado: ${L(u.monto)} de ${esc(u.cliente.NombreCompleto)}</div>
-            <div class="exito-nums"><div>Saldo anterior<b>${L(u.anterior)}</b></div><div>Pago<b style="color:var(--verde)">− ${L(u.monto)}</b></div>
+        el.innerHTML = `<div class="exito-tit">${ico('check')}${u.dev ? 'Devolución registrada' : 'Pago registrado'}: ${L(u.monto)} ${u.dev ? 'a' : 'de'} ${esc(u.cliente.NombreCompleto)}</div>
+            <div class="exito-nums"><div>Saldo anterior<b>${L(u.anterior)}</b></div><div>${u.dev ? 'Devolución' : 'Pago'}<b style="color:${u.dev ? '#fbbf24' : 'var(--verde)'}">${u.dev ? '+' : '−'} ${L(u.monto)}</b></div>
                 <div>${u.nuevo < -0.5 ? 'Saldo a favor' : 'Nuevo saldo'}<b style="color:${u.nuevo > 0.5 ? '#fff' : u.nuevo < -0.5 ? 'var(--morado)' : 'var(--verde)'}">${L(Math.abs(u.nuevo))}</b></div></div>
-            <div class="exito-acc">
+            ${u.dev ? `<div class="exito-acc"><button class="btn" onclick="otroPagoMismo()">${ico('mas')}Otro movimiento de este cliente</button></div>` : ''}
+            <div class="exito-acc" ${u.dev ? 'hidden' : ''}>
                 <button class="btn rosa" onclick="copiarRecibo(this)">${ico('copiar')}Copiar comprobante</button>
                 <button class="btn" onclick="descargarRecibo(this)">${ico('bajar')}Descargar</button>
                 <button class="btn" onclick="copiarTexto()">${ico('msg')}Copiar mensaje</button>
@@ -550,7 +581,7 @@
                 return `<div class="pago" ${c ? `onclick="location.href='/clientes.html?cliente=${c.IdCliente}'"` : ''} title="${c ? 'Ver estado de cuenta' : ''}">
                     <div class="c-av" style="background:${colorDe(p.NombreCliente)}">${esc(iniciales(p.NombreCliente))}</div>
                     <div class="c-txt"><b>${esc(p.NombreCliente || '—')}</b><small>${esc(p.Metodo || '')} · ${esc(p.NombreCuenta || '')}${p.Referencia ? ` · <span class="${dup ? 'ref-dup' : ''}" title="${dup ? 'Referencia usada en varios pagos' : ''}">#${esc(p.Referencia)}</span>` : ''}</small></div>
-                    <div class="pago-m"><b>${L(num(p.Cantidad))}</b>${usuario.esAdmin && p.IdTipoMovimiento === 3 && !/^NOLLEGO-/.test(p.Referencia || '') ? `<button class="btn btn-sm ed-pago" onclick="event.stopPropagation();editarPago(${p.IdPago})">Editar</button>` : ''}</div></div>`;
+                    <div class="pago-m"><b class="${p.IdTipoMovimiento === 5 ? 'monto-dev' : ''}">${L(num(p.Cantidad))}</b>${p.IdTipoMovimiento === 5 ? '<span class="tag-dev">Devolución</span>' : ''}${usuario.esAdmin && (p.IdTipoMovimiento === 3 || p.IdTipoMovimiento === 5) && !/^NOLLEGO-/.test(p.Referencia || '') ? `<button class="btn btn-sm ed-pago" onclick="event.stopPropagation();editarPago(${p.IdPago})">Editar</button>` : ''}</div></div>`;
             }).join('');
         }).join('');
     }
@@ -560,7 +591,8 @@
         const p = pagos.find(x => x.IdPago === id); if (!p) return; pagoEd = p;
         document.getElementById('ep-cli').textContent = p.NombreCliente || '';
         document.getElementById('ep-fecha').value = String(p.FechaPago || '').slice(0, 10);
-        document.getElementById('ep-monto').value = num(p.Cantidad).toFixed(2);
+        document.getElementById('ep-monto').value = Math.abs(num(p.Cantidad)).toFixed(2);
+        document.querySelector('#ep-fondo .card-tit').textContent = p.IdTipoMovimiento === 5 ? 'Editar devolución' : 'Editar pago';
         document.getElementById('ep-met').innerHTML = '<option value="">—</option>' + metodos.map(m => `<option value="${m.IdMetodoPago}">${esc(m.Metodo)}</option>`).join('');
         document.getElementById('ep-met').value = p.IdMetodoPago || '';
         document.getElementById('ep-cta').innerHTML = '<option value="">—</option>' + cuentas.map(k => `<option value="${k.IdCuentaBanco}">${esc([k.Banco, k.NombreCuenta].filter(Boolean).join(' · '))}</option>`).join('');
@@ -572,14 +604,15 @@
     function cerrarEditarPago() { document.getElementById('ep-fondo').classList.remove('on'); pagoEd = null; }
     async function guardarEdicionPago(eliminar) {
         if (!pagoEd) return;
-        if (eliminar && !confirm(`¿Eliminar el pago de ${L(num(pagoEd.Cantidad))} de ${pagoEd.NombreCliente}? El saldo del cliente vuelve a subir.`)) return;
+        const esDev = pagoEd.IdTipoMovimiento === 5;
+        if (eliminar && !confirm(esDev ? `¿Eliminar la devolución de ${L(Math.abs(num(pagoEd.Cantidad)))} a ${pagoEd.NombreCliente}? El saldo del cliente vuelve a bajar.` : `¿Eliminar el pago de ${L(num(pagoEd.Cantidad))} de ${pagoEd.NombreCliente}? El saldo del cliente vuelve a subir.`)) return;
         const v = id => document.getElementById(id).value;
         const cuerpo = { fechaPago: v('ep-fecha'), cantidad: v('ep-monto'), idMetodoPago: v('ep-met'), idCuenta: v('ep-cta'), referencia: v('ep-ref'), observaciones: v('ep-obs') };
         if (!eliminar && !(parseFloat(cuerpo.cantidad) > 0)) { toast('err', 'Poné un monto válido'); return; }
         try {
             const d = await fetch('/api/pagos/' + pagoEd.IdPago, eliminar ? { method: 'DELETE' } : { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cuerpo) }).then(r => r.json());
             if (!d.ok) throw new Error(d.error || 'Error');
-            toast('ok', eliminar ? 'Pago eliminado' : 'Pago actualizado');
+            toast('ok', (esDev ? 'Devolución ' : 'Pago ') + (eliminar ? 'eliminad' : 'actualizad') + (esDev ? 'a' : 'o'));
             cerrarEditarPago(); cargarPagos();
             fetch('/api/clientes/todos').then(r => r.json()).then(x => { if (x.ok) clientes = x.data; });
         } catch (e) { toast('err', 'No se pudo: ' + e.message); }
@@ -587,8 +620,8 @@
 
     function exportar() {
         const l = pagosFiltrados(); if (!l.length) { toast('err', 'No hay pagos para exportar'); return; }
-        let h = '<html><head><meta charset="UTF-8"></head><body><table><tr><th>Fecha</th><th>Cliente</th><th>Monto (L)</th><th>Método</th><th>Cuenta</th><th>Referencia</th></tr>';
-        l.forEach(p => h += `<tr><td>${fCorta(p.FechaPago)}</td><td>${esc(p.NombreCliente)}</td><td>${num(p.Cantidad).toFixed(2)}</td><td>${esc(p.Metodo)}</td><td>${esc(p.NombreCuenta)}</td><td>${esc(p.Referencia)}</td></tr>`);
+        let h = '<html><head><meta charset="UTF-8"></head><body><table><tr><th>Fecha</th><th>Cliente</th><th>Tipo</th><th>Monto (L)</th><th>Método</th><th>Cuenta</th><th>Referencia</th></tr>';
+        l.forEach(p => h += `<tr><td>${fCorta(p.FechaPago)}</td><td>${esc(p.NombreCliente)}</td><td>${p.IdTipoMovimiento === 5 ? 'Devolución' : 'Pago'}</td><td>${num(p.Cantidad).toFixed(2)}</td><td>${esc(p.Metodo)}</td><td>${esc(p.NombreCuenta)}</td><td>${esc(p.Referencia)}</td></tr>`);
         const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([h + '</table></body></html>'], { type:'application/vnd.ms-excel;charset=utf-8' })); a.download = `cobros_${periodo}_${hoyISO()}.xls`; a.click();
     }
 
