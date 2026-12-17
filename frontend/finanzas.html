@@ -1187,7 +1187,7 @@
     // ══════════ ESTADOS FINANCIEROS ══════════
     // Todo por FECHA DE LA ORDEN DE PAGO: ahí el costo ya es completo (artículo + envío + combustible).
     // Lo vendido que todavía no tiene orden queda "en proceso" (no es utilidad aún). Lo que no llegó, por su fecha.
-    let estCorte = null, estBancos = {}, estAnio = null;
+    let estCorte = null, estBancos = {}, estAnio = null, estResAnio = null;
     const finDeAnio = y => `${y}-12-31`;
     const esReinv = t => /^reinversi/i.test(String(t || ''));
     function abrirDet(id) { document.querySelectorAll(`[data-det="${id}"]`).forEach(x => x.hidden = !x.hidden); const b = document.getElementById('tg-' + id); if (b) b.textContent = b.textContent === '+' ? '−' : '+'; }
@@ -1223,7 +1223,8 @@
         const er = anios.map(porAnio);
         const sumK = ks => er.reduce((t, x) => { ks.forEach(k => t[k] = (t[k] || 0) + x[k]); return t; }, { y: 'Total' });
         const tot = sumK(['n', 'venta', 'compra', 'envio', 'comb', 'pts', 'gastos', 'perdida', 'nPerd', 'bruta', 'negocio', 'com', 'socios', 'div', 'queda']);
-        const cols = er.length > 1 ? [...er, tot] : er;
+        if (estResAnio && !er.some(x => x.y === estResAnio)) estResAnio = null;
+        const cols = estResAnio ? er.filter(x => x.y === estResAnio) : er.length > 1 ? [...er, tot] : er;
         // vendido sin orden de pago (en proceso)
         const proc = LIN.filter(l => !l.fechaRep && l.Venta > 0 && !l.perdido);
 
@@ -1326,7 +1327,8 @@
         </div>
 
         <div class="card">
-            <div class="card-cab"><div><div class="card-tit">1. Estado de resultados</div><div class="card-sub">Cuánto ganó el negocio cada año. Tocá una fila con <b>+</b> para ver a quién le toca o en qué se gastó.</div></div><button class="btn" onclick="exportarEstados()">Exportar a Excel</button></div>
+            <div class="card-cab"><div><div class="card-tit">1. Estado de resultados</div><div class="card-sub">Cuánto ganó el negocio cada año. Tocá una fila con <b>+</b> para ver a quién le toca o en qué se gastó.</div></div>
+                <div class="barra-ctl">${er.length > 1 ? `<button class="chip${!estResAnio ? ' on' : ''}" onclick="estResAnio=null; pEstados()">Todos</button>` : ''}${er.map(x => `<button class="chip${estResAnio === x.y ? ' on' : ''}" onclick="estResAnio='${x.y}'; pEstados()">${x.y}</button>`).join('')}<button class="btn" onclick="exportarEstados()">Exportar a Excel</button></div></div>
             <div class="tabla-wrap"><table class="est"><thead><tr><th></th>${cols.map(x => `<th class="num">${x.y}</th>`).join('')}</tr></thead><tbody>
                 ${fila('Ventas', 'venta', 1, 'tot')}
                 <tr><td class="meta" style="padding-top:0">Artículos</td>${cols.map(x => `<td class="num meta" style="padding-top:0">${x.n.toLocaleString('es-HN')}</td>`).join('')}</tr>
